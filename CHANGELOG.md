@@ -14,10 +14,13 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Pick a playlist for other characters
 - Suggest: Current goal
 - Suggest: XP breakdown
+- Small window until the first scan
 
 ### Changed
 
-- Suggest holds the zone you're in, and Steady keeps the strain level
+- Suggest holds the zone you're in, and Steady keeps the strain level and clear of the zone's edges
+- Queue Forecast fills the window
+- Levels times coloured by unit, long waits in months and years
 - One window size
 - Wheel scrolls two maps at a time in Queue Forecast and Per Map
 - Map lists fold smoother

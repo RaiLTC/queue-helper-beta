@@ -12,6 +12,7 @@ import type { Settings } from '../../settings.js';
 import { TEXT } from '../../text.js';
 import { backdrop, useBackground } from '../background.js';
 import { Switch } from '../components/controls.js';
+import { HotTime } from '../components/HotTime.js';
 import { durShort, mapParts, xpText } from '../format.js';
 import { Xp } from '../components/Xp.js';
 import { SkillIcon, colorOf, nameOf } from '../skills.js';
@@ -21,12 +22,16 @@ const T = TEXT.levels;
 /** The times the opened row tells the level at, as far as the look-ahead goes. */
 const PACE_HOURS = [1, 3, 6, 12, 24];
 
-/** A long wait: up to the look-ahead as it is, past it with a ~ (it assumes the queue keeps going), past a day in days. */
+/** A long wait: up to the look-ahead as it is, past it with a ~ (it assumes the queue keeps going); past a day in days
+ *  and hours, past a month in months and days, past a year in years and months (a month 30 days, a year 365). */
 const waitText = (sec: number, span: number): string => {
 	if (!Number.isFinite(sec)) return '–';
 	if (sec < 86400) return `${sec > span + 1 ? '~' : ''}${durShort(sec)}`;
-	const h = Math.round(sec / 3600), d = Math.floor(h / 24), rest = h - d * 24;
-	return `~${d}d${rest ? ` ${rest}h` : ''}`;
+	const h = Math.round(sec / 3600), d = Math.floor(h / 24);
+	if (d < 30) return `~${d}d${h - d * 24 ? ` ${h - d * 24}h` : ''}`;
+	if (d < 365) { const mo = Math.floor(d / 30); return `~${mo}mo${d - mo * 30 ? ` ${d - mo * 30}d` : ''}`; }
+	const y = Math.floor(d / 365), mo = Math.floor((d - y * 365) / 30);
+	return `~${y}y${mo ? ` ${mo}mo` : ''}`;
 };
 
 /** The bar: a piece between each pair of marks, filled to the level now and, lighter, to where the queue takes it. */
@@ -73,7 +78,7 @@ const LevelBar = ({ p, color, soon, upgrade, span }: { p: Progress, color: strin
 							<i className="now" style={{ width: `${now * 100}%` }} />
 						</div>
 						<span className={`lv-mark${at !== undefined ? ' when' : ''}${last && b === p.need ? ' goal' : ''}`} title={at !== undefined ? durShort(at) : undefined}>
-							{b}{at !== undefined && timed.has(b) && <span className={last && soon && b === p.need ? 'lv-t-goal' : 'lv-t-up'}> · {durShort(at)}</span>}
+							{b}{at !== undefined && timed.has(b) && <span className={last && soon && b === p.need ? 'lv-t-goal' : 'lv-t-up'}> · <HotTime text={durShort(at)} /></span>}
 						</span>
 					</div>
 				);
@@ -87,8 +92,8 @@ const GoalTime = ({ p, span }: { p: Progress, span: number }) => {
 	if (p.readyAt === 0) return <span className="lv-ready">{T.ready}</span>;
 	if (!Number.isFinite(p.readySec)) return <span className="muted">–</span>;
 	return p.readyAt !== undefined
-		? <b className="lv-soon">{durShort(p.readySec)}</b>
-		: <span title={T.keepPlaying}>{waitText(p.readySec, span)}</span>;
+		? <b className="lv-soon"><HotTime text={durShort(p.readySec)} /></b>
+		: <span title={T.keepPlaying}><HotTime text={waitText(p.readySec, span)} /></span>;
 };
 
 /** One map's share of a skill's XP, its background behind it. */
@@ -203,7 +208,7 @@ export const LevelsPage = ({ store, onSettings }: { store: Store, onSettings: (p
 				<div className="lv-ov-line">
 					<span className="lv-ov-level"><span className="muted">{T.overall}</span> <b>{T.lv} {overall.start.toFixed(2)}</b></span>
 					<span><b>{overall.perH > 0 ? <Xp value={overall.perH} /> : '–'}</b> <span className="muted">{T.perHour}</span></span>
-					<span title={T.keepPlaying}><span className="muted">{T.nextLevel}</span> {Number.isFinite(overall.nextSec) ? (overall.nextSec <= span ? <b className="lv-t-up">{durShort(overall.nextSec)}</b> : waitText(overall.nextSec, span)) : '–'}</span>
+					<span title={T.keepPlaying}><span className="muted">{T.nextLevel}</span> {Number.isFinite(overall.nextSec) ? (overall.nextSec <= span ? <b className="lv-t-up"><HotTime text={durShort(overall.nextSec)} /></b> : <HotTime text={waitText(overall.nextSec, span)} />) : '–'}</span>
 					<span title={`${T.rebirthAt(rebirth)}${overall.toGo ? ` · ${T.xpToGo(xpText(overall.toGo))}` : ''}`}>
 						{overall.start >= rebirth ? <span className="lv-ready">{T.pastRebirth}</span> : <><span className="muted">{T.rebirth}</span> <GoalTime p={overall} span={span} /></>}
 					</span>

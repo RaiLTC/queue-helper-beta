@@ -85,6 +85,13 @@
 	animation: qh-open var(--dur-2) var(--ease-out);
 }
 .window[hidden] { display: none; }
+/* just launched: small, only the header and the scan bar, until the first forecast (App.tsx) */
+.window.compact { width: min(620px, 94vw); height: auto; }
+.body.solo { grid-template-columns: minmax(0, 1fr); }
+/* once grown: the side menu fades in with the page */
+.rail { animation: qh-fade var(--dur-3) var(--ease-out) both; }
+/* the Overview fills the page, so Queue Forecast can reach the bottom */
+.view.fill { flex: 1 0 auto; }
 .content::-webkit-scrollbar { width: 8px; }
 .content::-webkit-scrollbar-thumb { background: #3a3b45; border-radius: 4px; border: 2px solid var(--bg); }
 /* fades while the mouse is away, past the fade padding (window/behaviours.ts) */
@@ -209,3 +216,12 @@ button:disabled { cursor: default; opacity: 0.4; }
 	animation: xp-fire 1.4s linear infinite;
 }
 @keyframes xp-fire { from { background-position: 0% 50%; } to { background-position: -200% 50%; } }
+
+/* a time with its numbers coloured by unit (components/HotTime.tsx), as Queue Strain's Levels had it */
+.t-num { font-weight: 600; }
+.t-num.u-s { color: #4ade80; }
+.t-num.u-m { color: #facc15; }
+.t-num.u-h { color: #fb923c; }
+.t-num.u-d { color: #f87171; }
+.t-num.u-mo, .t-num.u-y { color: #c084fc; }
+.t-unit { margin-left: 1px; font-size: 0.8em; font-weight: 400; color: var(--muted); }

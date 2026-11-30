@@ -2,9 +2,10 @@
 
 .queue { --row: 46px; }
 
-/* every row is the same height and the list shows exactly five, so the last one is never cut in half */
+/* every row is the same height and the list shows whole rows: as many as fit down to the window's bottom (--fit, set by
+   motion.ts useFitRows; five at least), so the last one is never cut in half */
 /* the scrollbar's room is kept with a map open too, so nothing shifts when it closes; a gap keeps it off the rows */
-.rows { max-height: calc(var(--row) * 5); overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding-right: 8px; }
+.rows { max-height: calc(var(--row) * var(--fit, 5)); overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding-right: 8px; }
 .rows::-webkit-scrollbar { width: 6px; }
 .rows::-webkit-scrollbar-thumb { background: #3a3b45; border-radius: 3px; }
 .row {

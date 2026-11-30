@@ -149,3 +149,27 @@ export const useStepScroll = (list: RefObject<HTMLElement | null>, ready: boolea
 		return () => { el.removeEventListener('wheel', onWheel); stop(); };
 	}, [list, ready]);
 };
+
+/** A list that fills its scrolling page down to the bottom, in whole rows (`minRows` at least): it sets `--fit`, the
+ *  rows it has room for, measured in layout pixels (the window may be scaled while it opens). */
+export const useFitRows = (list: RefObject<HTMLElement | null>, row: number, minRows: number, ready: boolean) => {
+	useEffect(() => {
+		const el = list.current, page = el?.closest<HTMLElement>('.content');
+		if (!el || !page) return;
+		const fit = () => {
+			const card = el.closest<HTMLElement>('.card');
+			const box = page.getBoundingClientRect(), at = el.getBoundingClientRect();
+			const scale = page.offsetHeight ? box.height / page.offsetHeight : 1;
+			const top = (at.top - box.top) / scale + page.scrollTop;
+			const below = card ? (card.getBoundingClientRect().bottom - at.bottom) / scale : 0;
+			const room = page.clientHeight - top - below - 2;
+			el.style.setProperty('--fit', String(Math.max(minRows, Math.floor(room / row))));
+		};
+		const watch = new ResizeObserver(fit);
+		watch.observe(page);
+		const view = el.closest('.view');
+		if (view) watch.observe(view);
+		fit();
+		return () => watch.disconnect();
+	}, [list, row, minRows, ready]);
+};

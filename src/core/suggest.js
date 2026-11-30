@@ -35,6 +35,14 @@ const REPEAT_PASSES = 3;
 /** Playlist leaving its zone: the best ranked maps tried in place of each map, or added; and how many passes. */
 const FIX_MAPS = 8;
 const FIX_PASSES = 2;
+/** Steady checks the strain this much further than the look-ahead (1.25: a quarter further). */
+const STEADY_PAST = 1.25;
+/** Steady: a drift that leaves the zone within this many hours counts against it; and how close to a zone's edge
+ *  counts as out (the bar, 0 to 1). */
+const STEADY_HOURS = 24;
+const EDGE = 0.02;
+/** Each zone's bar range (rules/fatigue.js stageOf). */
+const ZONE_EDGES = { cold: [0, BAR_ZONES[0] / 2], warming: [BAR_ZONES[0] / 2, BAR_ZONES[0]], peak: [BAR_ZONES[0], BAR_ZONES[1]], pushing: [BAR_ZONES[1], BAR_ZONES[2]], fatigued: [BAR_ZONES[2], 1] };
 
 /**
  * @typedef {{ beatmapId: number, title: string, lockedRate?: number, lockedMods?: string[], repeat: number, lengthSec?: number }} Entry
@@ -90,7 +98,10 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	const evaluate = async (entries, { exact = false, span = hours } = {}) => {
 		stop();
 		const q = { ...queue, entries };
-		const r = await forecast(q, { ...ctx, hours: span, quick: !exact, reuse }, () => {}, signal);
+		// Steady also looks STEADY_PAST further than the look-ahead: a drift that only shows after it still counts
+		const past = holds && sub === 'steady' ? STEADY_PAST : 1;
+		const r = await forecast(q, { ...ctx, hours: span * past, quick: !exact, reuse }, () => {}, signal);
+		const shown = r.samples.filter((x) => x.t <= span * 3600);
 		const gain = await gainsOf(r, q);
 		let score = 0, xp = 0, xpToPeak = 0;
 		// when the strain is first in Peak: now, after some play, or never in the look-ahead
@@ -99,7 +110,9 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		const peakAt = hit ? hit.t : Infinity;
 		/** @type {Record<string, number>} each skill's XP over the look-ahead, goal or not (the XP breakdown) */
 		const bySkill = Object.fromEntries(SKILLS.map((sk) => [sk, 0]));
+		// the XP is the look-ahead's only
 		for (const p of r.plays) for (const sk of SKILLS) {
+			if (p.end > span * 3600) break;
 			const g = gain(p, sk) * worth(sk);
 			xp += gain(p, sk); score += g; bySkill[sk] += gain(p, sk);
 			if (p.end <= peakAt) xpToPeak += g;
@@ -107,16 +120,22 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		// Playlist: the minutes out of the zone it started in, over the look-ahead; Steady also wants the strain level:
 		// the last loop ending where it started, neither climbing nor sliding (either leaves the zone later)
 		let outSec = 0, drift = 0;
-		const end = span * 3600;
-		for (let k = 1; k < r.samples.length && r.samples[k].t <= end; k++) if (stageOf(r.samples[k].bar) !== zone) outSec += r.samples[k].t - r.samples[k - 1].t;
+		const end = span * past * 3600;
+		// Steady also keeps off the zone's edges (where any rise or slide leaves it): EDGE of either counts as out
+		const [lo, hi] = ZONE_EDGES[zone];
+		const inside = (b) => stageOf(b) === zone && (sub !== 'steady' || ((lo <= 0 || b >= lo + EDGE) && (hi >= 1 || b <= hi - EDGE)));
+		for (let k = 1; k < r.samples.length && r.samples[k].t <= end; k++) if (!inside(r.samples[k].bar)) outSec += r.samples[k].t - r.samples[k - 1].t;
 		const last = r.samples.filter((x) => x.t <= end).pop();
 		if (sub === 'steady' && last && r.loopSec > 0 && r.loopSec <= last.t) {
 			const from = r.samples.find((x) => x.t >= last.t - r.loopSec);
 			if (from) drift = last.bar - from.bar;
 		}
-		// the drift an hour: past half a percent, every percent counts as a minute out of the zone
+		// the drift as time: how long, at the last loop's drift, till the strain leaves the zone. Leaving within
+		// STEADY_HOURS counts against it, the sooner the more (ten minutes out for each hour short)
 		const perHour = r.loopSec > 0 ? (drift / r.loopSec) * 3600 : 0;
-		const drifting = sub === 'steady' && Math.abs(perHour) > 0.005 ? Math.ceil(Math.abs(perHour) * 100) : 0;
+		const room = last ? (perHour > 0 ? (hi >= 1 ? Infinity : hi - last.bar) : (lo <= 0 ? Infinity : last.bar - lo)) : Infinity;
+		const leaveH = Math.abs(perHour) > 1e-6 ? Math.max(0, room) / Math.abs(perHour) : Infinity;
+		const drifting = sub === 'steady' && leaveH < STEADY_HOURS ? Math.ceil((STEADY_HOURS - leaveH) * 10) : 0;
 		// what the mode must have (more is better), then the XP it wants
 		let tier = 0, val = score;
 		if (holds) tier = -(Math.ceil(outSec / 60) + drifting);
@@ -124,7 +143,7 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		else if (sub === 'max') { tier = Number.isFinite(peakAt) ? -Math.ceil(peakAt / 60) : -1e6; val = xpToPeak; }
 		else tier = Number.isFinite(peakAt) ? 0 : -1;
 		tried++;
-		return { r, entries, score, xp, samples: r.samples, peakAt, xpToPeak, held: outSec < 60 && !drifting, tier, val, bySkill };
+		return { r, entries, score, xp, samples: shown, peakAt, xpToPeak, held: outSec < 60 && !drifting, tier, val, bySkill };
 	};
 	/** Whether a queue beats another: a higher tier, or the same and more XP (by 0.1%; by any, Max Cooldown / Max Warm-up). */
 	const better = (a, b) => a.tier > b.tier || (a.tier === b.tier && (sub === 'max' ? a.val > b.val + 1 : a.val > b.val * 1.001));

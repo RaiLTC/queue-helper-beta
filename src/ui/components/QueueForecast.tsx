@@ -9,9 +9,12 @@ import { backdrop, useBackground } from '../background.js';
 import { MapDetail, queueTotals } from './MapDetail.js';
 import { Xp } from './Xp.js';
 import { durText, lengthText, mapParts, pctText } from '../format.js';
-import { useFoldList, useLinger, useStepScroll } from '../motion.js';
+import { useFitRows, useFoldList, useLinger, useStepScroll } from '../motion.js';
 import { type Store, useStore } from '../store.js';
 import { zoneOf } from '../zones.js';
+
+/** A row's height (QueueForecast.css --row). */
+const ROW = 46;
 
 const Row = ({ store, children, beatmapId, on, onPick }: { store: Store, children: ReactNode, beatmapId?: number, on: boolean, onPick: () => void }) => {
 	const bg = backdrop(useBackground(store, beatmapId), on ? 'row picked' : 'row');
@@ -27,6 +30,8 @@ export const QueueForecast = ({ store }: { store: Store }) => {
 	const list = useRef<HTMLDivElement>(null);
 	const { picked, pick: choose, gone, open } = useFoldList<number>(list);
 	useStepScroll(list, !!f);
+	// the list fills the window below it, in whole rows
+	useFitRows(list, ROW, 5, !!f);
 	// the breakdown stays drawn while it folds shut
 	const shownDetail = useLinger(picked);
 	if (!f) return null;
