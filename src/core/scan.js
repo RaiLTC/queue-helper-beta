@@ -29,6 +29,9 @@ export class ScanError extends Error {}
  * simulator's settings. A scan forecasts the queue with it; Suggest forecasts many queues with the same one.
  * @param {{ api: any, hours: number, runs: number, quick?: boolean, characterId?: number, onProgress: (p: ScanProgress) => void }} o
  */
+/** The longest queue (one pass, in hours) a scan reads. */
+export const MAX_QUEUE_HOURS = 3;
+
 export async function prepareScan({ api, hours, runs, quick = false, characterId = 0, onProgress }) {
 	if (!api || typeof api.simulate !== 'function') throw new ScanError('noSimulator');
 	onProgress({ done: 0, text: 'reading' });
@@ -47,6 +50,10 @@ export async function prepareScan({ api, hours, runs, quick = false, characterId
 	const queue = readQueue();
 	if (!queue) throw new ScanError('noQueue');
 	if (!queue.entries.length) throw new ScanError('emptyQueue');
+	// a queue longer than MAX_QUEUE_HOURS a pass (a long playlist picked by mistake) is not read: every map in it is
+	// looked up and calibrated, which takes far too long
+	const passSec = queue.entries.reduce((t, e) => t + num(e.lengthSec) * Math.max(1, num(e.repeat)), 0) / (num(setting('rate', 1)) || 1);
+	if (passSec > MAX_QUEUE_HOURS * 3600) throw new ScanError('queueTooLong');
 
 	const geneSource = await geneticsFor(row);
 	const genes = fatigueGenesOf(geneSource.genetics);

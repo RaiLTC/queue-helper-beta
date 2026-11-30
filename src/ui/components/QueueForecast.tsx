@@ -3,13 +3,13 @@
 // left, › warms on the right). Behind each row, its map's background, blurred and dimmed (Map backgrounds setting).
 // A row clicked: the others fold away and its map's XP breakdown opens under it, as on the XP page's Per Map.
 
-import { type CSSProperties, type ReactNode, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useRef } from 'react';
 import { TEXT } from '../../text.js';
 import { backdrop, useBackground } from '../background.js';
 import { MapDetail, queueTotals } from './MapDetail.js';
 import { Xp } from './Xp.js';
 import { durText, lengthText, mapParts, pctText } from '../format.js';
-import { useLinger } from '../motion.js';
+import { useFoldList, useLinger } from '../motion.js';
 import { type Store, useStore } from '../store.js';
 import { zoneOf } from '../zones.js';
 
@@ -24,15 +24,14 @@ const Row = ({ store, children, beatmapId, on, onPick }: { store: Store, childre
 export const QueueForecast = ({ store }: { store: Store }) => {
 	const f = useStore(store, (s) => s.forecast);
 	const unit = useStore(store, (s) => s.settings.rateUnit);
-	const [picked, setPicked] = useState<number | null>(null);
+	const list = useRef<HTMLDivElement>(null);
+	const { picked, pick: choose, gone } = useFoldList<number>(list);
 	// the breakdown stays drawn while it folds shut
 	const shownDetail = useLinger(picked);
-	const list = useRef<HTMLDivElement>(null);
 	if (!f) return null;
 	const maps = f.xp.maps.filter((m) => m.xp > 0);
 	const totals = queueTotals(maps);
-	// a play picked: the list goes back to its top, as the others fold away above it
-	const pick = (i: number) => { setPicked(picked === i ? null : i); if (list.current) list.current.scrollTop = 0; };
+	const pick = (i: number) => choose(picked === i ? null : i);
 	const shown = f.plays.slice(0, Math.min(200, Math.max(20, f.loop.plays * 2 + 5)));
 	const cols = TEXT.overview.cols;
 
@@ -52,7 +51,7 @@ export const QueueForecast = ({ store }: { store: Store }) => {
 					const on = picked === i;
 					const m = shownDetail === i ? maps.find((x) => x.entry === p.entry) : undefined;
 					return (
-						<div key={i} className={on ? 'map-item on' : picked === null ? 'map-item' : 'map-item off'} style={{ '--i': Math.min(i, 8) } as CSSProperties}>
+						<div key={i} data-key={i} className={(on ? 'map-item on' : picked === null ? 'map-item' : 'map-item off') + gone(i)} style={{ '--i': Math.min(i, 8) } as CSSProperties}>
 						<div className="map-fold"><div>
 						<Row store={store} beatmapId={p.beatmapId} on={on} onPick={() => pick(i)}>
 							<span className="muted">{p.entry + 1}</span>
@@ -74,7 +73,7 @@ export const QueueForecast = ({ store }: { store: Store }) => {
 					);
 				})}
 			</div>
-			{picked !== null && <button type="button" className="btn-outline map-back" onClick={() => setPicked(null)}>← {TEXT.xp.allMaps}</button>}
+			{picked !== null && <button type="button" className="btn-outline map-back" onClick={() => choose(null)}>← {TEXT.xp.allMaps}</button>}
 		</div>
 	);
 };

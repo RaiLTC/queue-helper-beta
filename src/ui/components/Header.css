@@ -1,6 +1,7 @@
 /* The header: title, version, shortcut and its icon buttons. */
 
-.head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 10px; }
+.head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 10px; flex: none; cursor: grab; user-select: none; touch-action: none; }
+.head.dragging { cursor: grabbing; }
 .title { font-size: var(--fs-title); font-weight: 500; }
 .head-keys { margin-left: auto; margin-right: 4px; }
 .head-sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }

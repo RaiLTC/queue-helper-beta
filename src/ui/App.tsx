@@ -1,7 +1,7 @@
 // The window: header, side menu and the open view. A part that fails shows a short message instead of taking the
 // whole window down.
 
-import { Component, type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Component, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Settings } from '../settings.js';
 import { TEXT } from '../text.js';
 import { CLOSINGS, type Closing, ClosingFx, FUN_CLOSINGS } from './components/ClosingFx.js';
@@ -92,6 +92,7 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onSu
 	const [closing, setClosing] = useState<Closing | null>(null);
 	const [fx, setFx] = useState<{ kind: Closing, rect: { left: number, top: number, width: number, height: number } } | null>(null);
 	const win = useRef<HTMLDivElement>(null);
+	const offset = useRef({ x: 0, y: 0 });
 	useEffect(() => {
 		if (open) { setShown(true); setClosing(null); setFx(null); return; }
 		if (!motion || !shown) { setShown(false); return; }
@@ -119,6 +120,7 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onSu
 		...accentVars(accentColor(settings, stage)),
 		'--fade-opacity': settings.fadeOpacity / 100,
 		'--fade-pad': `${settings.fadePadding}px`,
+		'--dx': `${offset.current.x}px`, '--dy': `${offset.current.y}px`,
 		...(passThrough !== null ? { '--pass-opacity': passThrough } : {}),
 		...(chatHole ? { clipPath: chatHole } : {}),
 	} as CSSProperties;
@@ -127,12 +129,39 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onSu
 	// the mouse is in the window: a held fade may start again once it leaves (one store read per move, no redraw)
 	// a click on any button, switch or tab in the window has its sound (ui/sound.ts), read before the click changes it
 	const sound = (e: { target: EventTarget | null }) => { const cue = cueFor(e.target); if (cue) play(cue, store.get().settings); };
+	// dragged by its header (not its buttons or the character picker), kept on screen, as 7K's: the move sets the
+	// `translate` offset (--dx/--dy) once a frame, and stays for the next time it opens
+	const drag = (e: ReactPointerEvent<HTMLDivElement>) => {
+		const t = e.target as Element;
+		const head = t.closest('.head');
+		if (e.button !== 0 || !head || t.closest('button, input, label, select, a, [role="listbox"], .char-menu') || !win.current) return;
+		const el = win.current, box = el.getBoundingClientRect();
+		const start = { x: e.clientX, y: e.clientY, dx: offset.current.x, dy: offset.current.y };
+		head.classList.add('dragging');
+		(head as HTMLElement).setPointerCapture(e.pointerId);
+		let frame = 0;
+		const move = (m: PointerEvent) => {
+			const x = Math.min(Math.max(m.clientX - start.x, -box.left), innerWidth - box.right);
+			const y = Math.min(Math.max(m.clientY - start.y, -box.top), innerHeight - box.bottom);
+			offset.current = { x: start.dx + x, y: start.dy + y };
+			frame ||= requestAnimationFrame(() => { frame = 0; el.style.setProperty('--dx', `${offset.current.x}px`); el.style.setProperty('--dy', `${offset.current.y}px`); });
+		};
+		const up = () => {
+			cancelAnimationFrame(frame);
+			el.style.setProperty('--dx', `${offset.current.x}px`); el.style.setProperty('--dy', `${offset.current.y}px`);
+			head.classList.remove('dragging');
+			head.removeEventListener('pointermove', move as EventListener); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up);
+		};
+		head.addEventListener('pointermove', move as EventListener);
+		head.addEventListener('pointerup', up);
+		head.addEventListener('pointercancel', up);
+	};
 	const inside = () => { if (store.get().fade === 'hold') store.set({ fade: 'entered' }); };
 	return (
 		<>
 		{fx && <ClosingFx kind={fx.kind} rect={fx.rect} />}
 		{closing === 'blackhole' && <span className="hole-glow" aria-hidden="true" />}
-		<div ref={win} className={classes} style={style} hidden={!shown} role="dialog" aria-label={TEXT.name} onPointerEnter={inside} onPointerMove={inside} onClickCapture={sound}
+		<div ref={win} className={classes} style={style} hidden={!shown} role="dialog" aria-label={TEXT.name} onPointerDown={drag} onPointerEnter={inside} onPointerMove={inside} onClickCapture={sound}
 			onPointerLeave={() => { if (store.get().fade === 'entered') store.set({ fade: 'armed' }); }}>
 			<Header store={store} version={version} view={view} unread={unread} onView={onView} onClose={onClose} onCharacter={onCharacter} />
 			<div className="body">

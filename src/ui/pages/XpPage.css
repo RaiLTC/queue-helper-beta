@@ -80,6 +80,8 @@
 
 /* Per Map: a map picked folds the others away (their rows shrink to nothing) and opens its breakdown under it */
 .map-item { display: flex; flex-direction: column; }
+/* not in view when a map was picked: it leaves at once instead of folding (motion.ts useFoldList) */
+.map-item.gone { display: none; }
 .map-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 420ms var(--ease-in-out), opacity 320ms var(--ease-out); }
 /* coming back, the rows fade in one after another; folding away, all at once */
 .map-item:not(.off) > .map-fold:not(.detail) { transition-delay: 0ms, calc(var(--i, 0) * 30ms); }

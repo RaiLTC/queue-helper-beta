@@ -28,13 +28,17 @@
 	clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
 	background-color: rgb(235 245 255 / 80%);
 }
+/* the layer only falls and sways: turning it would swing its dot around the card's middle (the flakes ended up in a
+   corner), so each flake turns on its own */
 @keyframes fx-fall {
-	from { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+	from { transform: translate(0, 0); opacity: 0; }
 	10% { opacity: 1; }
-	50% { transform: translate(var(--sway), 50%) rotate(90deg); }
+	50% { transform: translate(var(--sway), 50%); }
 	90% { opacity: 0.9; }
-	to { transform: translate(0, calc(100% + 8px)) rotate(180deg); opacity: 0; }
+	to { transform: translate(0, calc(100% + 8px)); opacity: 0; }
 }
+.fx-cold > i::before { animation: fx-spin var(--dur) linear var(--delay) infinite; }
+@keyframes fx-spin { to { rotate: 180deg; } }
 
 /* Warming up: warmth breathing up from the bottom, a few motes rising slowly */
 .fx-warming { background: radial-gradient(90% 70% at 50% 120%, rgb(95 195 192 / 18%), transparent 70%); }

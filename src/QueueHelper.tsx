@@ -34,6 +34,16 @@ const loadSettings = (): Settings => {
 	return { ...s, lookAhead: clamp(s.lookAhead, LIMITS.lookAhead), runsPerPlay: clamp(s.runsPerPlay, LIMITS.runsPerPlay), fadeOpacity: clamp(s.fadeOpacity, LIMITS.fadeOpacity) };
 };
 
+
+/** `work`, unless `signal` stops first: Stop ends the run at once, while the work underneath winds down on its own at
+ *  its next check (a simulator call already sent, a database read, a wait for the rate limit). */
+const untilStopped = <T,>(work: Promise<T>, signal: AbortSignal): Promise<T> => new Promise<T>((ok, no) => {
+	const stop = () => no(new DOMException('stopped', 'AbortError'));
+	if (signal.aborted) { stop(); return; }
+	signal.addEventListener('abort', stop, { once: true });
+	work.then(ok, no).finally(() => signal.removeEventListener('abort', stop));
+});
+
 export class QueueHelper extends ReactAddon {
 	private readonly store = (() => {
 		const settings = loadSettings();
@@ -62,8 +72,21 @@ export class QueueHelper extends ReactAddon {
 		document.getElementById('queue-helper')?.style.setProperty('z-index', '100001');
 	}
 
+	private cursorWait?: () => void;
+	/** Opening: the browser shows the window's own cursor only once the mouse moves, so until then the overlay sits just
+	 *  under the game's cursor layer and the game's cursor stays drawn on top; the first move lifts it back above. */
+	private underCursorUntilMove(): void {
+		this.cursorWait?.();
+		document.getElementById('queue-helper')?.style.setProperty('z-index', '99999');
+		const lift = () => { this.cursorWait?.(); this.aboveCursor(); };
+		const stop = () => { window.removeEventListener('pointermove', lift, true); this.cursorWait = undefined; };
+		window.addEventListener('pointermove', lift, { capture: true, passive: true });
+		this.cursorWait = stop;
+	}
+
 	protected override onReady(): void {
 		this.aboveCursor();
+		this.own(() => this.cursorWait?.());
 		this.own(this.hotkeys.register(TOGGLE, () => this.setOpen(!this.store.get().open), { allowInText: true }));
 		const ruleset = this.game.ruleset;
 		if (ruleset?.current) this.followMode(ruleset.current());
@@ -111,7 +134,7 @@ export class QueueHelper extends ReactAddon {
 		if (open) {
 			if (this.noForecastMode) void this.readNow(this.noForecastMode);
 			void this.loadCharacters();
-			this.aboveCursor();
+			this.underCursorUntilMove();
 			this.detach = attachWindowBehaviours({
 				store: this.store,
 				windowEl: () => document.getElementById('queue-helper')?.shadowRoot?.querySelector<HTMLElement>('.window') ?? null,
@@ -153,11 +176,11 @@ export class QueueHelper extends ReactAddon {
 		cue('scan');
 		try {
 			const { settings, lookAhead, characterId } = store.get();
-			const result = await runSuggest({
+			const result = await untilStopped(runSuggest({
 				api: this.game.api, hours: lookAhead, runs: settings.runsPerPlay, characterId,
 				goals: Array.isArray(settings.suggestGoals) ? settings.suggestGoals : [], coolers: settings.suggestCoolers, mode: settings.suggestMode ?? 'best', signal: controller.signal,
 				onStep: ({ step, frac, text }) => { if (this.suggesting === controller) store.set({ suggest: { status: 'running', step, frac, text } }); },
-			});
+			}), controller.signal);
 			store.set({ suggest: { status: 'done', result, at: Date.now() } });
 			cue('done');
 		} catch (e) {
@@ -180,10 +203,10 @@ export class QueueHelper extends ReactAddon {
 		store.set({ jam: { status: 'running', done: 0 } });
 		try {
 			const { settings, lookAhead, characterId } = store.get();
-			const maps = await runJam({
+			const maps = await untilStopped(runJam({
 				api: this.game.api, hours: lookAhead, runs: settings.runsPerPlay, characterId, count, signal: controller.signal,
 				onProgress: ({ done, text }) => { if (this.suggesting === controller) store.set({ jam: { status: 'running', done, text } }); },
-			});
+			}), controller.signal);
 			store.set({ jam: { status: 'done', maps, at: store.get().forecast?.scannedAt ?? Date.now(), count } });
 		} catch (e) {
 			if (controller.signal.aborted) { store.set({ jam: { status: 'idle' } }); return; }
@@ -234,7 +257,7 @@ export class QueueHelper extends ReactAddon {
 		const cue = (c: Cue) => { if (store.get().open) play(c, store.get().settings); };
 		cue('scan');
 		try {
-			const forecast = await runScan({
+			const forecast = await untilStopped(runScan({
 				api: this.game.api,
 				hours: store.get().lookAhead,
 				characterId: store.get().characterId,
@@ -243,9 +266,9 @@ export class QueueHelper extends ReactAddon {
 				signal: controller.signal,
 				onProgress: (p) => {
 					const text = p.text === 'waiting' ? TEXT.scan.waiting(p.waitSec ?? 0) : p.text === 'reading' ? TEXT.scan.reading : TEXT.scan.simulating;
-					store.set({ scan: { status: 'scanning', done: p.done, text } });
+					if (this.scanning === controller) store.set({ scan: { status: 'scanning', done: p.done, text } });
 				},
-			});
+			}), controller.signal);
 			store.set({ forecast, scan: { status: 'idle' } });
 			cue('done');
 		} catch (e) {

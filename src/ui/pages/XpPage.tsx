@@ -12,7 +12,7 @@ import { MapDetail } from '../components/MapDetail.js';
 import { SkillName, colorOf, nameOf } from '../skills.js';
 import { backdrop, useBackground } from '../background.js';
 import { durText, mapParts, xpText } from '../format.js';
-import { useCountUp, useCounting, useLinger } from '../motion.js';
+import { useCountUp, useCounting, useFoldList, useLinger } from '../motion.js';
 import { type Store, useStore } from '../store.js';
 
 const T = TEXT.xp;
@@ -93,7 +93,8 @@ const MapRow = ({ store, m, i, unit, avg, all, picked, onPick }: { store: Store,
 
 const MapTable = ({ store, xp, unit, hours }: { store: Store, xp: XpSummary, unit: RateUnit, hours: number }) => {
 	// a map picked: the others fold away and its breakdown opens; picked again (or All maps), everything comes back
-	const [picked, setPicked] = useState<number | null>(null);
+	const listRef = useRef<HTMLDivElement>(null);
+	const { picked, pick, gone } = useFoldList<number>(listRef);
 	// the breakdown stays drawn while it folds shut
 	const shownDetail = useLinger(picked);
 	const maps = xp.maps.filter((m) => m.xp > 0);
@@ -106,13 +107,13 @@ const MapTable = ({ store, xp, unit, hours }: { store: Store, xp: XpSummary, uni
 			<div className="map-row map-head">
 				<span>{T.map}</span><span /><span>{T.plays}</span><span>{T.perPlay}</span><span>{RATE_LABEL[unit]}</span><span>{T.share}</span><span>{T.vsQueue}</span>
 			</div>
-			<div className={picked === null ? 'map-list' : 'map-list one'}>
+			<div className={picked === null ? 'map-list' : 'map-list one'} ref={listRef}>
 				{order.map((m, i) => {
 					const on = picked === m.entry;
 					return (
-						<div key={m.entry} className={on ? 'map-item on' : picked === null ? 'map-item' : 'map-item off'} style={{ '--i': i } as CSSProperties}>
+						<div key={m.entry} data-key={m.entry} className={(on ? 'map-item on' : picked === null ? 'map-item' : 'map-item off') + gone(m.entry)} style={{ '--i': i } as CSSProperties}>
 							<div className="map-fold"><div>
-								<MapRow store={store} m={m} i={i} unit={unit} avg={avg} all={all} picked={on} onPick={() => setPicked(on ? null : m.entry)} />
+								<MapRow store={store} m={m} i={i} unit={unit} avg={avg} all={all} picked={on} onPick={() => pick(on ? null : m.entry)} />
 							</div></div>
 							<div className="map-fold detail"><div>
 								{shownDetail === m.entry && <MapDetail m={m} unit={unit} hours={hours} all={all} avg={avg} />}
@@ -121,7 +122,7 @@ const MapTable = ({ store, xp, unit, hours }: { store: Store, xp: XpSummary, uni
 					);
 				})}
 			</div>
-			{picked !== null && <button type="button" className="btn-outline map-back" onClick={() => setPicked(null)}>← {T.allMaps}</button>}
+			{picked !== null && <button type="button" className="btn-outline map-back" onClick={() => pick(null)}>← {T.allMaps}</button>}
 		</div>
 	);
 };
@@ -144,7 +145,7 @@ const Check = ({ xp, unit }: { xp: XpSummary, unit: RateUnit }) => {
 	const card = useRef<HTMLDivElement>(null);
 	const before = useRef(0);
 	const smooth = (): ScrollBehavior => (card.current?.closest('.window.still') || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
-	const scroller = () => card.current?.closest<HTMLElement>('.window') ?? null;
+	const scroller = () => card.current?.closest<HTMLElement>('.content') ?? null;
 	const toggle = () => {
 		const win = scroller();
 		if (!open && win) before.current = win.scrollTop;

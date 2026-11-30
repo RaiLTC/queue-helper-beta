@@ -63,10 +63,15 @@
 	top: 50%;
 	left: 50%;
 	transform: translate(-50%, -50%);
+	/* one size, whatever the page shows (as 7K's): the pages scroll inside it, the header and side menu stay put */
 	width: min(900px, 94vw);
-	max-height: 92vh;
-	overflow: auto;
+	height: min(860px, 92vh);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
 	padding: 12px;
+	/* where it was dragged to, from the middle */
+	translate: var(--dx, 0px) var(--dy, 0px);
 	pointer-events: auto;
 	font-family: inherit;
 	font-size: var(--fs-body);
@@ -80,8 +85,8 @@
 	animation: qh-open var(--dur-2) var(--ease-out);
 }
 .window[hidden] { display: none; }
-.window::-webkit-scrollbar { width: 8px; }
-.window::-webkit-scrollbar-thumb { background: #3a3b45; border-radius: 4px; border: 2px solid var(--bg); }
+.content::-webkit-scrollbar { width: 8px; }
+.content::-webkit-scrollbar-thumb { background: #3a3b45; border-radius: 4px; border: 2px solid var(--bg); }
 /* fades while the mouse is away, past the fade padding (window/behaviours.ts) */
 .window.fade.away { opacity: var(--fade-opacity); }
 /* the padding shown while its field is focused in Settings */
@@ -113,8 +118,9 @@ button:disabled { cursor: default; opacity: 0.4; }
 .link:hover { color: var(--text); }
 
 /* layout */
-.body { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--gap); }
-.content { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.body { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--gap); flex: 1; min-height: 0; }
+.content { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-right: 2px; }
+.content > * { flex: none; }
 /* layout containment only: paint containment would clip the gauge's ghost label */
 .card { background: var(--card); border-radius: var(--radius); padding: 12px 14px; contain: layout style; }
 .card-head { display: flex; justify-content: space-between; align-items: baseline; }

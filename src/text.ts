@@ -301,6 +301,7 @@ export const TEXT = {
 		noDatabase: 'The game hasn’t opened its database yet. Try again in a moment.',
 		noQueue: 'No queue found. Start a playlist or queue so the dock at the bottom shows it.',
 		emptyQueue: 'The queue is empty.',
+		queueTooLong: 'This queue runs over 3 hours a pass. Pick a shorter one to scan.',
 		noForecast: (mode: string) => `Forecasts aren’t available for ${mode} yet.`,
 		unknown: 'Something went wrong. Scan again, or tell Rai if it keeps happening.',
 		crashed: 'This part of Queue Helper stopped working.',
