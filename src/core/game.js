@@ -192,8 +192,10 @@ export const catalogEntries = async () => {
     .map(id => ({ id, title: names[id] || `Map ${id}`, stars: num(catalogStars[id]), lengthSec: catalogLen[id] }));
 };
 /** The last library pick: maps considered, and how many were ruled out by their proven ceiling. */
-export const libraryStats = { considered: 0, provenOut: 0, bar: 0, broken: 0 };
-export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods = [], limit = 12, known = new Map() } = {}) {
+export const libraryStats = { considered: 0, provenOut: 0, bar: 0, broken: 0, peers: 0 };
+/** How many of the best-guessed maps are looked up in the shared cache (one request holds up to 200). */
+const PEER_LOOKUP = 200;
+export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods = [], limit = 12, known = new Map(), peersFor = null } = {}) {
   const names = await mapNames();
   const skip = new Set(skipIds.map(Number));
   // the hardest map you've passed in the last 30 days, at about the rate you'd play these
@@ -210,6 +212,12 @@ export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods =
     for (const x of (await gameRows('SELECT beatmapId FROM score WHERE characterId = ? AND playedAt >= ?', [row.id, Date.now() - 30 * DAY_MS])) || []) playsOf.set(num(x.beatmapId), (playsOf.get(num(x.beatmapId)) || 0) + 1);
   } catch (_) {}
   const goalXp = (xp) => (goal === 'all' ? Object.values(xp).reduce((t, v) => t + num(v), 0) : num(xp[goal]));
+  // every map you've ever played, and how often (the shared cache answers for a map learned or not)
+  const everPlayed = new Set(), timesPlayed = new Map();
+  try { for (const x of (await gameRows('SELECT beatmapId, COUNT(*) AS n FROM score WHERE characterId = ? GROUP BY beatmapId', [row.id])) || []) { everPlayed.add(num(x.beatmapId)); timesPlayed.set(num(x.beatmapId), num(x.n)); } } catch (_) {}
+  // the most XP a minute a map could give the goal, by the game's own XP formula (memory can't be bounded, so left out)
+  const goalSkills = goal === 'all' ? SKILLS.filter((s) => s !== 'memory') : [goal];
+  const ceilingPerMin = (id) => { const minutes = Math.max(0.1, catalogLen[id] / rate / 60); return goalSkills.reduce((t, s) => { const c = xpCeiling(row, id, rate, s, mods, everPlayed.has(id)); return Number.isFinite(c) ? t + c : t; }, 0) / minutes; };
   const ids = Object.keys(catalogInfo).map(Number).filter(id => catalogInfo[id].mode === 3 && catalogInfo[id].keys === 4);
   const scored = [];
   for (const id of ids) {
@@ -223,12 +231,10 @@ export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods =
     const minutes = catalogLen[id] / rate / 60;
     // notes a second at this rate: the main pressure on speed and stamina
     const nps = info.objects ? info.objects / Math.max(1, catalogLen[id] / rate) : 0;
-    // how promising, for the goal: physical skills want hard charts, accuracy long ones, release LN-heavy ones
+    // how promising, for the goal: the most XP a minute the game's formula allows it (accuracy's includes its bonus for
+    // the chart's stars, so short hard charts rank high); physical skills also want charts near the hardest you pass
     const nearTop = cap < Infinity ? stars / cap : stars / 10;
-    const guess = goal === 'accuracy' ? minutes * (0.5 + nearTop) / Math.sqrt(1 + nps / 10)
-      : goal === 'release' ? lnShare * nearTop * Math.sqrt(minutes)
-      : PHYSICAL_GOALS.has(goal) ? nearTop * nearTop * Math.sqrt(minutes) * (1 + nps / 20)
-      : nearTop * Math.sqrt(minutes);
+    const guess = ceilingPerMin(id) * (goal === 'accuracy' ? 1 : PHYSICAL_GOALS.has(goal) ? nearTop * nearTop * (1 + nps / 20) : goal === 'release' ? lnShare * nearTop : nearTop);
     // what the simulator already said about it at your levels, when it has: real XP a minute and fails
     const k = known.get(`${id}@${rate}`);
     const real = k && k.n ? goalXp(k.xp) / k.n / Math.max(0.1, minutes) : undefined;
@@ -240,21 +246,32 @@ export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods =
   const ratios = scored.filter(m => m.real > 0 && m.guess > 0).map(m => m.real / m.guess).sort((a, b) => a - b);
   const toReal = ratios.length ? ratios[Math.floor(ratios.length / 2)] : 1;
   for (const m of scored) m.score = (m.real ?? m.guess * toReal) * (1 - m.failShare);
+  // other players at your exact levels: the shared cache's real XP for the best-guessed maps you have no answer for
+  if (peersFor) {
+    const ask = scored.filter((m) => m.real === undefined).sort((a, b) => b.score - a.score).slice(0, PEER_LOOKUP);
+    let peers = new Map();
+    try { peers = await peersFor(ask.map((m) => m.id), timesPlayed); } catch (_) {}
+    for (const m of ask) {
+      const p = peers.get(`${m.id}@${rate}`);
+      if (!p) continue;
+      m.peer = goalXp(p.xp) / Math.max(0.1, catalogLen[m.id] / rate / 60);
+      m.score = m.peer * (1 - m.failShare);
+    }
+    libraryStats.peers = ask.filter((m) => m.peer !== undefined).length;
+  }
   // proven pruning: a map whose ceiling (most XP a minute it could ever give the goal) is under the best XP a minute
   // a map has really given (simulated at your levels) can't win, so it isn't simulated at all
   const ceilOf = (m) => { const minutes = Math.max(0.1, catalogLen[m.id] / rate / 60); const sk = goal === 'all' ? SKILLS : [goal]; return sk.reduce((t, s) => t + xpCeiling(row, m.id, rate, s, mods, everPlayed.has(m.id)), 0) / minutes; };
   const bar = Math.max(0, ...scored.filter(m => m.real > 0).map(m => m.real));
-  const everPlayed = new Set();
-  try { for (const x of (await gameRows('SELECT DISTINCT beatmapId FROM score WHERE characterId = ?', [row.id])) || []) everPlayed.add(num(x.beatmapId)); } catch (_) { for (const m of scored) everPlayed.add(m.id); }
   let provenOut = 0;
-  const survivors = scored.filter(m => { if (m.real !== undefined) return true; const c = ceilOf(m); if (c <= bar) { provenOut++; return false; } return true; });
+  const survivors = scored.filter(m => { if (m.real !== undefined || m.peer !== undefined) return true; const c = ceilOf(m); if (c <= bar) { provenOut++; return false; } return true; });
   // the check that the ceilings hold: no map simulated at your levels may have beaten its own ceiling
   libraryStats.broken = scored.filter(m => m.real > 0 && m.real > ceilOf(m) * 1.0001).length;
   libraryStats.provenOut = provenOut; libraryStats.considered = scored.length; libraryStats.bar = bar;
   scored.length = 0; scored.push(...survivors);
   return scored.sort((a, b) => b.score - a.score).slice(0, limit).map(m => ({
     beatmapId: m.id, title: names[m.id], lockedRate: rate, lockedMods: mods, repeat: 1, played: 0, lengthSec: catalogLen[m.id],
-    history: { perMin: m.real || 0, plays: 0, stars: m.stars / rate, library: true, fails: m.failShare, known: m.real !== undefined },
+    history: { perMin: m.real || m.peer || 0, plays: 0, stars: m.stars / rate, library: true, fails: m.failShare, known: m.real !== undefined, peers: m.peer !== undefined },
   }));
 }
 /** Maps from the player's own recent history (the last `days`) that aren't in the queue, as queue entries ready
