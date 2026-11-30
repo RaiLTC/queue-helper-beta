@@ -2,6 +2,12 @@
 
 All notable changes to Queue Helper. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.1] - 2026-11-30
+
+### Changed
+
+- Suggest finds better new maps for your goal, using the XP players at your level really got (Accuracy most of all)
+
 ## [1.1.0] - 2026-11-30
 
 ### Added
