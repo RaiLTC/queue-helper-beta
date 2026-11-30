@@ -13,9 +13,12 @@
 .chip[aria-pressed='true'] { color: var(--ink); background: var(--soft); border-color: var(--a); }
 .chip:active:not(:disabled) { transform: scale(0.96); }
 
-.sg-summary { display: flex; align-items: center; gap: 22px; }
+/* the summary: your queue, the arrow, the suggested one and the gain, each centred in its column */
+.sg-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 22px; }
+.sg-summary > div { text-align: center; }
+.sg-facts { margin-top: 2px; font-size: var(--fs-small); }
 .sg-arrow { color: var(--muted); font-size: 20px; }
-.sg-gain { margin-left: auto; font-size: var(--fs-page); font-weight: 600; }
+.sg-gain { font-size: var(--fs-page); font-weight: 600; }
 
 .sg-list { display: flex; flex-direction: column; margin-top: 6px; }
 /* the change list: your queue's place, the map (and what took its place), its repeats, the change */

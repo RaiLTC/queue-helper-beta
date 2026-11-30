@@ -161,7 +161,9 @@ export const useFitRows = (list: RefObject<HTMLElement | null>, row: number, min
 			const box = page.getBoundingClientRect(), at = el.getBoundingClientRect();
 			const scale = page.offsetHeight ? box.height / page.offsetHeight : 1;
 			const top = (at.top - box.top) / scale + page.scrollTop;
-			const below = card ? (card.getBoundingClientRect().bottom - at.bottom) / scale : 0;
+			// under the list: only the card's own padding and border (the card may stretch to the bottom itself)
+			const cs = card ? getComputedStyle(card) : null;
+			const below = cs ? parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth) : 0;
 			const room = page.clientHeight - top - below - 2;
 			el.style.setProperty('--fit', String(Math.max(minRows, Math.floor(room / row))));
 		};

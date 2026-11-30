@@ -9,7 +9,7 @@
 .lv-skills { padding-top: 6px; padding-bottom: 6px; }
 .lv-row {
 	display: grid; grid-template-columns: 150px 92px 74px minmax(0, 1fr); gap: 14px; align-items: center;
-	width: 100%; min-height: 58px; padding: 6px 6px 6px 4px; color: inherit; text-align: left;
+	width: 100%; min-height: 44px; padding: 3px 6px 3px 4px; color: inherit; text-align: left;
 	background: none; border: 0; border-radius: var(--radius-sm); font: inherit;
 }
 .lv-head { min-height: 0; padding: 4px 6px 6px 4px; color: var(--muted); font-size: 11px; }
@@ -63,6 +63,8 @@
 /* when a level comes (green), and prestige (osu! pink) */
 .lv-t-up { color: #5dcaa5; }
 .lv-t-goal { color: #ff66aa; }
+/* a prestige (or rebirth) time stays pink, numbers and all: the unit colours (HotTime) are for the other times */
+.lv-soon .t-num[class], .lv-soon .t-unit, .lv-t-goal .t-num[class], .lv-t-goal .t-unit { color: inherit; }
 /* a middle mark sits under the gap between its piece and the next */
 .lv-cell:not(:last-child) .lv-mark { right: 0; transform: translateX(50%); }
 
@@ -104,3 +106,11 @@
 .lv-cell:last-child .lv-up-label { left: auto; right: 0; transform: none; }
 .sw.up { width: 2px; height: 12px; background: var(--text); }
 .sw.level { background: #fff; opacity: 0.8; animation: lv-levelup 2.4s ease-in-out infinite; --c: var(--muted); }
+
+/* the page fits the window with every skill shut: rows are 44px at least and share any room left (App.tsx .view.fill);
+   an opened skill takes what it needs, and the page scrolls then */
+.view.fill > .lv-skills { flex: 1 0 auto; display: flex; flex-direction: column; }
+.lv-skills > .lv-item { flex: 1 0 auto; display: flex; flex-direction: column; }
+.lv-skills > .lv-item > .lv-row { flex: 1 0 auto; }
+.lv-skills > .lv-item.open { flex-grow: 0; }
+.lv-skills > .lv-item.open > .lv-row { flex-grow: 0; }

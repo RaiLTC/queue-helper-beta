@@ -20,6 +20,8 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 
 - Suggest holds the zone you're in, and Steady keeps the strain level and clear of the zone's edges
 - Queue Forecast fills the window
+- Levels fits the window
+- Suggest shows XP an hour, maps and plays
 - Levels times coloured by unit, long waits in months and years
 - One window size
 - Wheel scrolls two maps at a time in Queue Forecast and Per Map
@@ -35,6 +37,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Other characters using your queue
 - Map lists shifting when a map closes
 - × sign cut in half
+- Steady dropping most of your queue
 
 ## [1.0.0] - 2026-11-29
 

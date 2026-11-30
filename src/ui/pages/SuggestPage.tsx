@@ -48,6 +48,12 @@ const Breakdown = ({ base, best, counted }: { base: Record<string, number>, best
 	);
 };
 
+/** Under a side of the summary: its XP an hour, its maps and its plays a loop. */
+const QueueFacts = ({ q, hours }: { q: { score: number, entries: Entry[] }, hours: number }) => {
+	const plays = q.entries.reduce((t, e) => t + Math.max(1, e.repeat), 0);
+	return <div className="muted sg-facts"><Xp value={q.score / Math.max(1e-9, hours)} />{T.perHour} · {T.maps(q.entries.length)} · {T.plays(plays)}</div>;
+};
+
 /** A map in the change list: its background, song over difficulty. */
 const MapCell = ({ store, e, wide }: { store: Store, e: Entry, wide?: boolean }) => {
 	const { title, difficulty } = mapParts(e.title);
@@ -169,15 +175,15 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 			<div className="sg-summary">
 				{peakMode ? (
 					<>
-						<div><div className="muted">{T.yours} · {T.peakIn}</div><div className="stat-value">{peakText(base.peakAt)}</div><div className="muted">{T.xpOnTheWay} <Xp value={base.xpToPeak} /></div></div>
+						<div><div className="muted">{T.yours} · {T.peakIn}</div><div className="stat-value">{peakText(base.peakAt)}</div><div className="muted">{T.xpOnTheWay} <Xp value={base.xpToPeak} /></div><QueueFacts q={base} hours={hours} /></div>
 						<div className="sg-arrow" aria-hidden="true">→</div>
-						<div><div className="muted">{T.suggested}</div><div className="stat-value">{peakText(best.peakAt)}</div><div className="muted">{T.xpOnTheWay} <Xp value={best.xpToPeak} /></div></div>
+						<div><div className="muted">{T.suggested}</div><div className="stat-value">{peakText(best.peakAt)}</div><div className="muted">{T.xpOnTheWay} <Xp value={best.xpToPeak} /></div><QueueFacts q={best} hours={hours} /></div>
 					</>
 				) : (
 					<>
-						<div><div className="muted">{T.yours} · {T.inLookAhead(hours)}</div><div className="stat-value"><Xp value={base.score} /></div></div>
+						<div><div className="muted">{T.yours} · {T.inLookAhead(hours)}</div><div className="stat-value"><Xp value={base.score} /></div><QueueFacts q={base} hours={hours} /></div>
 						<div className="sg-arrow" aria-hidden="true">→</div>
-						<div><div className="muted">{T.suggested}</div><div className="stat-value"><Xp value={best.score} /></div>{s.result.holds && !best.held && <div className="warn">{T.cantHold(TEXT.stages[s.result.zone]?.[0] ?? s.result.zone)}</div>}</div>
+						<div><div className="muted">{T.suggested}</div><div className="stat-value"><Xp value={best.score} /></div><QueueFacts q={best} hours={hours} />{s.result.holds && !best.held && <div className="warn">{T.cantHold(TEXT.stages[s.result.zone]?.[0] ?? s.result.zone)}</div>}</div>
 					</>
 				)}
 				<div className={gain > 0.002 ? 'sg-gain good' : 'sg-gain muted'}>{same ? T.noBetter : peakMode ? (Number.isFinite(base.peakAt) && Number.isFinite(best.peakAt) && best.peakAt < base.peakAt ? T.sooner(durShort(base.peakAt - best.peakAt)) : '') : `${gain >= 0 ? '+' : '−'}${(Math.abs(gain) * 100).toFixed(1)}%`}</div>

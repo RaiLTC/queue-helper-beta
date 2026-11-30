@@ -50,3 +50,7 @@
 .rows .row.picked { background: var(--hover); }
 .rows .row:focus-visible { outline: 2px solid var(--a); outline-offset: -2px; }
 .queue .map-back { margin-top: 8px; }
+
+/* on the Overview the card reaches the window's bottom, so it ends where the side menu does; what's left under the
+   whole rows stays inside it */
+.view.fill > .card.queue { flex: 1 0 auto; }

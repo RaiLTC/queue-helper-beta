@@ -102,7 +102,14 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onPl
 	const offset = useRef({ x: 0, y: 0 });
 	const [opened, setOpened] = useState(false);
 	const [growing, setGrowing] = useState(false);
-	if (!opened && (hasForecast || view === 'settings' || view === 'whatsnew')) { setOpened(true); setGrowing(shown && motion); }
+	// opening up: back to the middle top to bottom (the small window may have been dragged), keeping where it was across
+	const fromY = useRef(0);
+	if (!opened && (hasForecast || view === 'settings' || view === 'whatsnew')) {
+		fromY.current = offset.current.y;
+		offset.current = { x: offset.current.x, y: 0 };
+		setOpened(true);
+		setGrowing(shown && motion);
+	}
 	const small = useRef<{ w: number, h: number } | null>(null);
 	// the small window's size, kept while it is small: where the growing starts
 	useLayoutEffect(() => {
@@ -115,9 +122,11 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onPl
 		if (!growing || !el || !from) { setGrowing(false); return; }
 		const to = { w: el.offsetWidth, h: el.offsetHeight };
 		el.style.width = `${from.w}px`; el.style.height = `${from.h}px`;
+		el.style.setProperty('--dy', `${fromY.current}px`);
 		void el.offsetHeight;
-		el.style.transition = `width ${GROW_MS}ms var(--ease-out), height ${GROW_MS}ms var(--ease-out), opacity 200ms ease`;
+		el.style.transition = `width ${GROW_MS}ms var(--ease-out), height ${GROW_MS}ms var(--ease-out), translate ${GROW_MS}ms var(--ease-out), opacity 200ms ease`;
 		el.style.width = `${to.w}px`; el.style.height = `${to.h}px`;
+		el.style.setProperty('--dy', '0px');
 		const t = setTimeout(() => { el.style.width = ''; el.style.height = ''; el.style.transition = ''; setGrowing(false); }, GROW_MS + 20);
 		return () => clearTimeout(t);
 	}, [growing]);
@@ -203,7 +212,7 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onPl
 							: (
 								<>
 									<ScanBar store={store} onScan={onScan} onStop={onStop} />
-									<div className={tab === 'overview' ? 'view fill' : 'view'} key={`${view}:${scannedAt}`}>
+									<div className={tab === 'overview' || tab === 'levels' ? 'view fill' : 'view'} key={`${view}:${scannedAt}`}>
 										{tab === 'overview' ? <Overview store={store} />
 											: tab === 'xp' ? <Boundary><XpPage store={store} onSettings={onSettings} /></Boundary>
 												: tab === 'levels' ? <Boundary><LevelsPage store={store} onSettings={onSettings} /></Boundary>

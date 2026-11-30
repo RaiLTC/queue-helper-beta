@@ -34,7 +34,9 @@ const BUILD_MAPS = 4;
 const REPEAT_PASSES = 3;
 /** Playlist leaving its zone: the best ranked maps tried in place of each map, or added; and how many passes. */
 const FIX_MAPS = 8;
-const FIX_PASSES = 2;
+const FIX_PASSES = 3;
+/** Playlist and Deadweight's Steady ones: the share of your queue's XP a queue must keep to count as holding. */
+const KEEP_XP = 0.7;
 /** Steady checks the strain this much further than the look-ahead (1.25: a quarter further). */
 const STEADY_PAST = 1.25;
 /** Steady: a drift that leaves the zone within this many hours counts against it; and how close to a zone's edge
@@ -94,6 +96,8 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	const zone = stageOf(prep.nowBar);
 	const holds = mode === 'best' || (mode === 'dead' && sub !== 'xp');
 	let tried = 0;
+	// the XP a holding queue must keep (set once your queue's is known)
+	let floor = 0;
 	/** A queue's forecast and score: the goal's XP over the look-ahead. */
 	const evaluate = async (entries, { exact = false, span = hours } = {}) => {
 		stop();
@@ -138,7 +142,9 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		const drifting = sub === 'steady' && leaveH < STEADY_HOURS ? Math.ceil((STEADY_HOURS - leaveH) * 10) : 0;
 		// what the mode must have (more is better), then the XP it wants
 		let tier = 0, val = score;
-		if (holds) tier = -(Math.ceil(outSec / 60) + drifting);
+		// holding the zone comes first, but never by giving up most of the XP: a queue under KEEP_XP of yours ranks
+		// below any that keeps it (so Steady fixes a queue by adding maps, not by dropping them all)
+		if (holds) tier = -(Math.ceil(outSec / 60) + drifting) - (score < floor ? 1e6 : 0);
 		else if (mode === 'dead') tier = 0;
 		else if (sub === 'max') { tier = Number.isFinite(peakAt) ? -Math.ceil(peakAt / 60) : -1e6; val = xpToPeak; }
 		else tier = Number.isFinite(peakAt) ? 0 : -1;
@@ -149,6 +155,7 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	const better = (a, b) => a.tier > b.tier || (a.tier === b.tier && (sub === 'max' ? a.val > b.val + 1 : a.val > b.val * 1.001));
 	const order = (a, b) => b.tier - a.tier || b.val - a.val;
 	const base = await evaluate(queue.entries);
+	floor = base.score * KEEP_XP;
 	stop();
 
 	// 3. rank: every map once (the queue's, your best and easiest of the last week, and the top performers in the whole
