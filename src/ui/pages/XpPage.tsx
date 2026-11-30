@@ -12,7 +12,7 @@ import { MapDetail } from '../components/MapDetail.js';
 import { SkillName, colorOf, nameOf } from '../skills.js';
 import { backdrop, useBackground } from '../background.js';
 import { durText, mapParts, xpText } from '../format.js';
-import { useCountUp, useCounting, useFoldList, useLinger } from '../motion.js';
+import { useCountUp, useCounting, useFoldList, useLinger, useStepScroll } from '../motion.js';
 import { type Store, useStore } from '../store.js';
 
 const T = TEXT.xp;
@@ -94,7 +94,8 @@ const MapRow = ({ store, m, i, unit, avg, all, picked, onPick }: { store: Store,
 const MapTable = ({ store, xp, unit, hours }: { store: Store, xp: XpSummary, unit: RateUnit, hours: number }) => {
 	// a map picked: the others fold away and its breakdown opens; picked again (or All maps), everything comes back
 	const listRef = useRef<HTMLDivElement>(null);
-	const { picked, pick, gone } = useFoldList<number>(listRef);
+	const { picked, pick, gone, open } = useFoldList<number>(listRef);
+	useStepScroll(listRef, xp.maps.length > 0);
 	// the breakdown stays drawn while it folds shut
 	const shownDetail = useLinger(picked);
 	const maps = xp.maps.filter((m) => m.xp > 0);
@@ -107,7 +108,7 @@ const MapTable = ({ store, xp, unit, hours }: { store: Store, xp: XpSummary, uni
 			<div className="map-row map-head">
 				<span>{T.map}</span><span /><span>{T.plays}</span><span>{T.perPlay}</span><span>{RATE_LABEL[unit]}</span><span>{T.share}</span><span>{T.vsQueue}</span>
 			</div>
-			<div className={picked === null ? 'map-list' : 'map-list one'} ref={listRef}>
+			<div className={open ? 'map-list one' : 'map-list'} ref={listRef}>
 				{order.map((m, i) => {
 					const on = picked === m.entry;
 					return (

@@ -101,6 +101,7 @@
 .window.no-charts .map-skill .xp-bar i { animation: none !important; }
 
 /* Per Map shows 8 maps at once, the rest a scroll away (as Queue Forecast shows 5) */
-.map-list:not(.one) { max-height: calc(52px * 8); overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+.map-list:not(.one) { max-height: calc(52px * 8); overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; scroll-snap-type: y mandatory; }
+.map-list > .map-item { scroll-snap-align: start; }
 .map-list::-webkit-scrollbar { width: 6px; }
 .map-list::-webkit-scrollbar-thumb { background: #3a3b45; border-radius: 3px; }

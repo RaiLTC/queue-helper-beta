@@ -2,6 +2,29 @@
 
 All notable changes to Queue Helper. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.1] - 2026-11-30
+
+### Added
+
+- Suggest: Mode for each option (Steady, Steady within, Max XP)
+- Suggest: Deadweight
+- Drag the window by its header
+
+### Changed
+
+- Suggest holds the zone you're in
+- One window size
+- Wheel scrolls two maps at a time in Queue Forecast and Per Map
+- Map lists fold smoother
+- Stop ends Scan, Suggest and Jam at once
+- Queues over 3 h a pass show an error
+
+### Fixed
+
+- Number fields losing what you type
+- Game cursor over the window on open
+- Cold snow swinging around
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

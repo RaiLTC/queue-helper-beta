@@ -9,7 +9,7 @@ import { backdrop, useBackground } from '../background.js';
 import { MapDetail, queueTotals } from './MapDetail.js';
 import { Xp } from './Xp.js';
 import { durText, lengthText, mapParts, pctText } from '../format.js';
-import { useFoldList, useLinger } from '../motion.js';
+import { useFoldList, useLinger, useStepScroll } from '../motion.js';
 import { type Store, useStore } from '../store.js';
 import { zoneOf } from '../zones.js';
 
@@ -25,7 +25,8 @@ export const QueueForecast = ({ store }: { store: Store }) => {
 	const f = useStore(store, (s) => s.forecast);
 	const unit = useStore(store, (s) => s.settings.rateUnit);
 	const list = useRef<HTMLDivElement>(null);
-	const { picked, pick: choose, gone } = useFoldList<number>(list);
+	const { picked, pick: choose, gone, open } = useFoldList<number>(list);
+	useStepScroll(list, !!f);
 	// the breakdown stays drawn while it folds shut
 	const shownDetail = useLinger(picked);
 	if (!f) return null;
@@ -44,14 +45,14 @@ export const QueueForecast = ({ store }: { store: Store }) => {
 			<div className="row row-head">
 				<span>{cols.number}</span><span>{cols.map}</span><span>{cols.xp}</span><span>{cols.strain}</span><span className="bar-head">{cols.bar}</span>
 			</div>
-			<div className={picked === null ? 'rows' : 'rows one'} ref={list}>
+			<div className={open ? 'rows one' : 'rows'} ref={list}>
 				{shown.map((p, i) => {
 					const warm = p.trend > 0, cool = p.trend < 0;
 					const { title, difficulty } = mapParts(p.title);
 					const on = picked === i;
 					const m = shownDetail === i ? maps.find((x) => x.entry === p.entry) : undefined;
 					return (
-						<div key={i} data-key={i} className={(on ? 'map-item on' : picked === null ? 'map-item' : 'map-item off') + gone(i)} style={{ '--i': Math.min(i, 8) } as CSSProperties}>
+						<div key={i} data-key={i} className={(on ? 'map-item on' : picked === null ? 'map-item' : 'map-item off') + gone(i)} style={{ '--i': i } as CSSProperties}>
 						<div className="map-fold"><div>
 						<Row store={store} beatmapId={p.beatmapId} on={on} onPick={() => pick(i)}>
 							<span className="muted">{p.entry + 1}</span>

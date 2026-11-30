@@ -41,11 +41,17 @@ export type Settings = {
 	soundVolume: number,
 	soundClicks: boolean,
 	soundScan: boolean,
-	/** Suggest: what counts (the skills picked, none: all XP), and which coolers it picks (most XP while cooling, or fastest). */
+	/** Suggest: what counts (the skills picked, none: all XP). */
 	suggestGoals: string[],
-	suggestCoolers: 'xp' | 'max',
-	/** What Suggest builds: the best queue, or one that cools down / warms up into Peak soonest. */
-	suggestMode: 'best' | 'cool' | 'heat',
+	/** What Suggest builds: a playlist that holds the zone the strain is in, or one that cools down / warms up into Peak. */
+	suggestMode: 'best' | 'cool' | 'heat' | 'dead',
+	/** Each one's Mode. Playlist: Steady (for good) or Steady within the look-ahead. Cooldown / Warm-up: Max XP (into
+	 *  Peak within the look-ahead) or Max Cooldown / Max Warm-up (into Peak soonest). Deadweight: Max XP, or holding
+	 *  the zone as Playlist does. */
+	suggestSteady: 'steady' | 'within',
+	suggestCool: 'xp' | 'max',
+	suggestHeat: 'xp' | 'max',
+	suggestDead: 'xp' | 'steady' | 'within',
 	/** Levels: follow the upgrade routes from Gemini's level up sim (when it's installed). */
 	followRoutes: boolean,
 	stageEffects: boolean,
@@ -90,8 +96,11 @@ export const DEFAULTS: Settings = {
 	soundScan: true,
 	followRoutes: true,
 	suggestGoals: [],
-	suggestCoolers: 'xp',
 	suggestMode: 'best',
+	suggestSteady: 'steady',
+	suggestCool: 'max',
+	suggestHeat: 'max',
+	suggestDead: 'xp',
 	stageEffects: true,
 	stageParticles: true,
 	stageGlow: true,
@@ -115,3 +124,7 @@ export const LIMITS = {
 } as const;
 
 export const settingsStore = createSettings<Settings>('queue-helper', DEFAULTS);
+
+/** The Mode Suggest runs with: the one kept for the kind picked. */
+export const subOf = (s: Settings): 'steady' | 'within' | 'xp' | 'max' => (s.suggestMode === 'cool' ? s.suggestCool ?? 'max'
+	: s.suggestMode === 'heat' ? s.suggestHeat ?? 'max' : s.suggestMode === 'dead' ? s.suggestDead ?? 'xp' : s.suggestSteady ?? 'steady');

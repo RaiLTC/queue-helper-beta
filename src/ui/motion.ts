@@ -97,5 +97,55 @@ export const useFoldList = <K extends string | number>(list: RefObject<HTMLEleme
 	useLayoutEffect(() => { if (near === null) { place(); anchor.current = null; } }, [near]);
 	/** An item's class beside its own: gone while another is picked (or still folding back) and it wasn't in view. */
 	const gone = (key: K) => (near && !near.has(String(key)) ? ' gone' : '');
-	return { picked, pick, gone };
+	/** A map is picked, or the list is still folding back: it stays at full height until the fold ends. */
+	const open = picked !== null || near !== null;
+	return { picked, pick, gone, open };
+};
+
+/** Items a wheel tick moves. */
+const STEP = 2;
+
+/** A mouse wheel over a list moves two items a tick, gliding (--dur-3, ease-out). Trackpads scroll freely, and CSS
+ *  snap settles them on an item. `ready` is whether the list is drawn, so the wheel is caught once it shows. */
+export const useStepScroll = (list: RefObject<HTMLElement | null>, ready: boolean) => {
+	useEffect(() => {
+		const el = list.current;
+		if (!el) return;
+		let target: number | null = null;
+		let frame = 0;
+		const stop = () => { cancelAnimationFrame(frame); frame = 0; target = null; el.style.scrollSnapType = ''; };
+		// the glide is drawn here, not by the browser's smooth scroll: the game may turn that off, and snap would cut it
+		const glide = (to: number) => {
+			cancelAnimationFrame(frame);
+			const start = el.scrollTop, t0 = performance.now();
+			const ms = parseFloat(getComputedStyle(el).getPropertyValue('--dur-3')) || 320;
+			el.style.scrollSnapType = 'none';
+			const step = (now: number) => {
+				const k = Math.min(1, (now - t0) / ms);
+				el.scrollTop = start + (to - start) * (1 - (1 - k) ** 3);
+				if (k < 1) frame = requestAnimationFrame(step);
+				else stop();
+			};
+			frame = requestAnimationFrame(step);
+		};
+		const onWheel = (e: WheelEvent) => {
+			// a trackpad's small steps, zoom, or a list with nothing to scroll: left to the browser
+			if (e.ctrlKey || (e.deltaMode === 0 && Math.abs(e.deltaY) < 50) || el.scrollHeight <= el.clientHeight) return;
+			// layout offsets, not screen boxes: the window may be scaled while it fades
+			const tops = ([...el.children] as HTMLElement[]).filter((x) => x.offsetHeight > 0)
+				.map((x) => x.offsetTop - (x.offsetParent === el ? 0 : el.offsetTop));
+			const from = target ?? el.scrollTop, max = el.scrollHeight - el.clientHeight;
+			// two items a tick, or as many as are left
+			const after = tops.filter((t) => t > from + 1), before = tops.filter((t) => t < from - 1);
+			const next = e.deltaY > 0 ? after[Math.min(STEP, after.length) - 1] : before[Math.max(0, before.length - STEP)];
+			// at the end: the window scrolls on instead
+			if (next === undefined || (e.deltaY > 0 && from >= max - 1)) return;
+			e.preventDefault();
+			target = Math.min(max, Math.max(0, next));
+			if (el.closest('.window.still') || reduced()) { stop(); el.scrollTop = Math.min(max, Math.max(0, next)); }
+			else glide(target);
+		};
+		el.addEventListener('wheel', onWheel, { passive: false });
+		return () => { el.removeEventListener('wheel', onWheel); stop(); };
+	}, [list, ready]);
 };

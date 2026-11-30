@@ -9,7 +9,7 @@ import { modeOf } from './core/modes/index.js';
 import { ScanError, runScan } from './core/scan.js';
 import { readStrainNow } from './core/strainNow.js';
 import type { Mode } from './core/modes/index.js';
-import { LIMITS, type Settings, settingsStore } from './settings.js';
+import { LIMITS, type Settings, settingsStore, subOf } from './settings.js';
 import { TEXT } from './text.js';
 import { releaseBackgrounds } from './core/backgrounds.js';
 import { runSuggest } from './core/suggest.js';
@@ -178,7 +178,7 @@ export class QueueHelper extends ReactAddon {
 			const { settings, lookAhead, characterId } = store.get();
 			const result = await untilStopped(runSuggest({
 				api: this.game.api, hours: lookAhead, runs: settings.runsPerPlay, characterId,
-				goals: Array.isArray(settings.suggestGoals) ? settings.suggestGoals : [], coolers: settings.suggestCoolers, mode: settings.suggestMode ?? 'best', signal: controller.signal,
+				goals: Array.isArray(settings.suggestGoals) ? settings.suggestGoals : [], mode: settings.suggestMode ?? 'best', sub: subOf(settings), signal: controller.signal,
 				onStep: ({ step, frac, text }) => { if (this.suggesting === controller) store.set({ suggest: { status: 'running', step, frac, text } }); },
 			}), controller.signal);
 			store.set({ suggest: { status: 'done', result, at: Date.now() } });

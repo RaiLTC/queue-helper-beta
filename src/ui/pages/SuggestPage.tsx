@@ -1,4 +1,4 @@
-// Suggest: a goal and the coolers to use, then Suggest (its steps run on the scan bar). The result: your queue's XP over
+// Suggest: what to build and its Mode, a goal, then Suggest (its steps run on the scan bar). The result: your queue's XP over
 // the look-ahead against the suggested one's, the suggested queue (what's new, what's repeated more or less, what's
 // dropped), saved as a playlist in one click, and the maps as they were ranked.
 
@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { writePlaylist } from '../../core/game.js';
 import { SKILLS } from '../../core/game.js';
 import type { Entry, Ranked } from '../../core/suggest.js';
-import type { Settings } from '../../settings.js';
+import { type Settings, subOf } from '../../settings.js';
 import { TEXT } from '../../text.js';
 import { backdrop, useBackground } from '../background.js';
 import { Segmented } from '../components/controls.js';
@@ -41,9 +41,16 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const goals = useStore(store, (st) => (Array.isArray(st.settings.suggestGoals) ? st.settings.suggestGoals : []));
 	// a skill picked or unpicked; All XP clears the picks
 	const pick = (sk: string) => onSettings({ suggestGoals: goals.includes(sk) ? goals.filter((g) => g !== sk) : [...goals, sk] });
-	const coolers = useStore(store, (st) => st.settings.suggestCoolers);
 	const mode = useStore(store, (st) => st.settings.suggestMode ?? 'best');
+	const sub = useStore(store, (st) => subOf(st.settings));
 	const hours = useStore(store, (st) => st.lookAhead);
+	// each kind's Mode: its options, and the setting it's kept in
+	const subs: Record<Settings['suggestMode'], { key: 'suggestSteady' | 'suggestCool' | 'suggestHeat' | 'suggestDead', options: [string, string][] }> = {
+		best: { key: 'suggestSteady', options: [['steady', T.steady], ['within', T.steadyWithin(hours)]] },
+		cool: { key: 'suggestCool', options: [['xp', T.maxXp], ['max', T.maxCool]] },
+		heat: { key: 'suggestHeat', options: [['xp', T.maxXp], ['max', T.maxHeat]] },
+		dead: { key: 'suggestDead', options: [['xp', T.maxXp], ['steady', T.steady], ['within', T.steadyWithin(hours)]] },
+	};
 	const unsupported = useStore(store, (st) => st.unsupported);
 	const [name, setName] = useState<string>(T.defaultName);
 	const [saved, setSaved] = useState<number>(0);
@@ -66,8 +73,11 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 
 	const controls = (
 		<div className="card sg-controls">
+			<span className="sg-field"><span className="muted">{T.kind}</span>
+				<Segmented<Settings['suggestMode']> label={T.kind} value={mode} options={Object.entries(T.kinds) as [Settings['suggestMode'], string][]} onChange={(v) => onSettings({ suggestMode: v })} />
+			</span>
 			<span className="sg-field"><span className="muted">{T.mode}</span>
-				<Segmented<Settings['suggestMode']> label={T.mode} value={mode} options={Object.entries(T.modes) as [Settings['suggestMode'], string][]} onChange={(v) => onSettings({ suggestMode: v })} />
+				<Segmented<string> label={T.mode} value={sub} options={subs[mode].options} onChange={(v) => onSettings({ [subs[mode].key]: v } as Partial<Settings>)} />
 			</span>
 			<div className="sg-goals" role="group" aria-label={T.goal}>
 				<span className="muted">{T.goal}</span>
@@ -78,9 +88,6 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 					</button>
 				))}
 			</div>
-			{mode === 'best' && <span className="sg-field"><span className="muted">{T.coolers}</span>
-				<Segmented<Settings['suggestCoolers']> label={T.coolers} value={coolers} options={Object.entries(T.coolersOptions) as [Settings['suggestCoolers'], string][]} onChange={(v) => onSettings({ suggestCoolers: v })} />
-			</span>}
 			<button type="button" className="btn sg-find" disabled={running} onClick={onSuggest}>{s.status === 'done' ? T.again : T.find}</button>
 		</div>
 	);
@@ -90,7 +97,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const { base, best, ranked } = s.result;
 	const same = base.entries.map(keyOf).join('|') === best.entries.map(keyOf).join('|') && base.entries.every((e, i) => e.repeat === best.entries[i]!.repeat);
 	// Cool down / Warm up: compared by when Peak comes, then the XP on the way
-	const peakMode = mode !== 'best';
+	const peakMode = mode === 'cool' || mode === 'heat';
 	const peakText = (t: number) => (t <= 0 ? T.peakNow : Number.isFinite(t) ? durShort(t) : T.peakNever);
 	const gain = peakMode ? (Number.isFinite(base.peakAt) && base.peakAt > 0 ? 1 - best.peakAt / base.peakAt : 0) : base.score > 0 ? best.score / base.score - 1 : 0;
 	const roleOf = (e: Entry) => ranked.find((r: Ranked) => keyOf(r.entry) === keyOf(e))?.role;
@@ -115,7 +122,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 					<>
 						<div><div className="muted">{T.yours} · {T.inLookAhead(hours)}</div><div className="stat-value"><Xp value={base.score} /></div></div>
 						<div className="sg-arrow" aria-hidden="true">→</div>
-						<div><div className="muted">{T.suggested}</div><div className="stat-value"><Xp value={best.score} /></div></div>
+						<div><div className="muted">{T.suggested}</div><div className="stat-value"><Xp value={best.score} /></div>{s.result.holds && !best.held && <div className="warn">{T.cantHold(TEXT.stages[s.result.zone]?.[0] ?? s.result.zone)}</div>}</div>
 					</>
 				)}
 				<div className={gain > 0.002 ? 'sg-gain good' : 'sg-gain muted'}>{same ? T.noBetter : peakMode ? (Number.isFinite(base.peakAt) && Number.isFinite(best.peakAt) && best.peakAt < base.peakAt ? T.sooner(durShort(base.peakAt - best.peakAt)) : '') : `${gain >= 0 ? '+' : '−'}${(Math.abs(gain) * 100).toFixed(1)}%`}</div>

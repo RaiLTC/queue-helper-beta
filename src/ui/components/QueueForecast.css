@@ -28,11 +28,7 @@
 .arrows.warm { text-align: left; padding-left: 3px; color: var(--pushing); }
 
 /* motion: the first rows slide in one after another under the card; rows light up under the mouse */
-.rows .row { animation: qh-rise var(--dur-3) var(--ease-out) both; transition: background var(--dur-1); }
-.rows > .map-item:nth-child(2) .row { animation-delay: 160ms; } .rows > .map-item:nth-child(3) .row { animation-delay: 190ms; }
-.rows > .map-item:nth-child(4) .row { animation-delay: 220ms; } .rows > .map-item:nth-child(5) .row { animation-delay: 250ms; }
-.rows > .map-item:nth-child(n + 6) .row { animation-delay: 280ms; }
-.rows > .map-item:nth-child(1) .row { animation-delay: 130ms; }
+.rows .row { animation: qh-rise var(--dur-3) var(--ease-out) both; animation-delay: calc(120ms + var(--i, 0) * 35ms); transition: background var(--dur-1); }
 .rows .row:hover { background: var(--hover); }
 
 /* a row with a background reaches 8px into the card's padding, its content staying put, so the queue number has
@@ -45,6 +41,9 @@
 
 /* a row picked: the others fold away (MapDetail's fold styles, XpPage.css), and the list shows its breakdown in full */
 .rows.one { max-height: none; overflow: visible; }
+/* scrolled by hand: it settles with a whole map at the top (the wheel steps two maps, motion.ts useStepScroll) */
+.rows:not(.one) { scroll-snap-type: y mandatory; }
+.rows > .map-item { scroll-snap-align: start; }
 .rows .row { cursor: pointer; }
 .rows .row.picked { background: var(--hover); }
 .rows .row:focus-visible { outline: 2px solid var(--a); outline-offset: -2px; }
