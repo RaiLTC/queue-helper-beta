@@ -12,6 +12,8 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Suggest: see what changed in your queue
 - Suggest: Override playlist
 - Pick a playlist for other characters
+- Suggest: Current goal
+- Suggest: XP breakdown
 
 ### Changed
 
@@ -29,6 +31,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Cold snow swinging around
 - Other characters using your queue
 - Map lists shifting when a map closes
+- × sign cut in half
 
 ## [1.0.0] - 2026-11-29
 

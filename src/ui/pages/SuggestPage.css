@@ -33,7 +33,8 @@
 .sg-row.swap > .sg-map:nth-child(2) { opacity: 0.6; }
 .sg-row.dropped { background: rgb(226 75 74 / 12%); }
 .sg-row.dropped .sg-map { opacity: 0.6; text-decoration: line-through; text-decoration-color: rgb(240 149 149 / 70%); }
-.sg-rep { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.sg-rep { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.sg-rep .icon { width: 14px; height: 14px; opacity: 0.7; }
 .sg-rep.good { color: #5dcaa5; }
 .sg-rep.warn { color: var(--pushing); }
 .sg-change { text-align: right; font-size: var(--fs-small); }
@@ -55,3 +56,20 @@
 
 /* the strain with the suggested queue: the Overview's gauge (or bar) and graph */
 .sg-strain.bar { display: flex; flex-direction: column; gap: var(--gap); }
+/* Deadweight: the goal doesn't count, so it's grayed out */
+.sg-goals.off { opacity: 0.4; transition: opacity var(--dur-2) var(--ease-out); }
+
+/* the summary opens the XP breakdown: the whole card is the button, a grey hint under it says so */
+.sg-summary-btn { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 0; color: inherit; text-align: left; background: none; border: 0; font: inherit; cursor: pointer; }
+.sg-summary-btn .sg-summary { width: 100%; }
+.sg-hint { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-small); }
+.sg-summary-btn:hover .sg-hint, .sg-summary-btn:hover .check-chevron { color: var(--text); }
+.sg-bd { display: flex; flex-direction: column; }
+.sg-bd-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px 110px 150px; gap: 12px; align-items: center; min-height: 32px; border-top: 0.5px solid var(--line); font-variant-numeric: tabular-nums; }
+.sg-bd-row > :not(:first-child) { text-align: right; }
+.sg-bd-row.head { min-height: 24px; border-top: 0; font-size: 11px; }
+.sg-bd-row.off { opacity: 0.45; }
+.sg-bd-row.total { font-weight: 600; }
+.sg-bd-skill { display: inline-flex; align-items: center; gap: 8px; }
+.sg-bd .good { color: #5dcaa5; }
+.sg-bd .warn { color: var(--pushing); }

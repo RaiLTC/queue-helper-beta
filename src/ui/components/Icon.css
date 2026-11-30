@@ -1,3 +1,6 @@
 /* Icons: outline strokes in the current text colour. */
 
 .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* the × of a multiplier, sitting in the text like a letter */
+.icon.times { width: 0.8em; height: 0.8em; margin-right: 1px; vertical-align: -0.05em; stroke-width: 2.6; }

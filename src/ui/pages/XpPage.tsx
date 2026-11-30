@@ -6,7 +6,7 @@ import type { MapXp, SkillXp, XpSummary } from '../../core/scan.js';
 import type { RateUnit, Settings, XpView } from '../../settings.js';
 import { TEXT } from '../../text.js';
 import { Segmented } from '../components/controls.js';
-import { Icon, isIcon } from '../components/Icon.js';
+import { Icon, Times, isIcon } from '../components/Icon.js';
 import { Xp } from '../components/Xp.js';
 import { MapDetail } from '../components/MapDetail.js';
 import { SkillName, colorOf, nameOf } from '../skills.js';
@@ -28,7 +28,7 @@ const rateText = (xp: number, span: number, unit: RateUnit) => {
 	const v = (xp / span) * SECONDS[unit];
 	return v >= 1000 ? xpText(v) : v >= 10 ? String(Math.round(v)) : v.toFixed(1);
 };
-const xpLabel = (v: number) => `×${v.toFixed(2)}`;
+const xpLabel = (v: number) => <><Times />{v.toFixed(2)}</>;
 
 const Stat = ({ label, children }: { label: string, children: ReactNode }) => (
 	<div className="card stat"><div className="muted">{label}</div><div className="stat-value">{children}</div></div>
@@ -206,7 +206,7 @@ export const XpPage = ({ store, onSettings }: { store: Store, onSettings: (patch
 				<Stat label={T.inHours(f.hours)}><Xp value={total}><Count value={total} format={xpText} animate={animate} /></Xp></Stat>
 				<Stat label={T.perLoop}>{xp.perLoop ? <Xp value={xp.perLoop}><Count value={xp.perLoop} format={xpText} animate={animate} /></Xp> : '–'}</Stat>
 				<Stat label={T.medals}>{xp.medals ? xpLabel(xp.medals) : T.none}</Stat>
-				<Stat label={T.genetics}>{xp.genetics ? (xp.genetics.min === xp.genetics.max ? xpLabel(xp.genetics.max) : `${xpLabel(xp.genetics.min)}–${xp.genetics.max.toFixed(2)}`) : T.none}</Stat>
+				<Stat label={T.genetics}>{xp.genetics ? (xp.genetics.min === xp.genetics.max ? xpLabel(xp.genetics.max) : <>{xpLabel(xp.genetics.min)}–{xp.genetics.max.toFixed(2)}</>) : T.none}</Stat>
 			</div>
 			<div className="card xp-switch">
 				<Segmented<XpView> label={T.views} value={view} options={[['skill', T.bySkill], ['map', T.byMap]]} onChange={(v) => onSettings({ xpView: v })} />
