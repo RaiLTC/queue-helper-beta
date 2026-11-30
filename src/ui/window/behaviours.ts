@@ -53,7 +53,7 @@ export const attachWindowBehaviours = ({ store, windowEl, close, rescan }: Optio
 
 		// the queue was edited (not just played through): scan again once the edits settle
 		const { forecast, scan } = store.get();
-		if (s.rescanOnChange && forecast && scan.status !== 'scanning') {
+		if (s.rescanOnChange && forecast && scan.status !== 'scanning' && !store.get().characterId) {
 			const queue = readQueue();
 			const now = queue && queue.entries.length ? queueKey(queue.entries) : null;
 			if (now && now.join() !== forecast.queueKey.join() && !movedOn(forecast.queueKey, now)) {

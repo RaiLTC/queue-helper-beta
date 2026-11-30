@@ -64,6 +64,7 @@ export type AppProps = {
 	onClose: () => void,
 	/** Shows another character (the picker beside the version). */
 	onCharacter: (id: number) => void,
+	onPlaylist: (id: number) => void,
 	/** Suggest: find a better queue. */
 	onSuggest: () => void,
 	/** Jam: the next `count` plays of each Speed Jam / Memory map. */
@@ -74,7 +75,7 @@ export type AppProps = {
 	seenBefore: () => string,
 };
 
-export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onSuggest, onJam, onView, onSettings, seenBefore }: AppProps) => {
+export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onPlaylist, onSuggest, onJam, onView, onSettings, seenBefore }: AppProps) => {
 	const open = useStore(store, (s) => s.open);
 	const view = useStore(store, (s) => s.view);
 	const settings = useStore(store, (s) => s.settings);
@@ -163,7 +164,7 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onSu
 		{closing === 'blackhole' && <span className="hole-glow" aria-hidden="true" />}
 		<div ref={win} className={classes} style={style} hidden={!shown} role="dialog" aria-label={TEXT.name} onPointerDown={drag} onPointerEnter={inside} onPointerMove={inside} onClickCapture={sound}
 			onPointerLeave={() => { if (store.get().fade === 'entered') store.set({ fade: 'armed' }); }}>
-			<Header store={store} version={version} view={view} unread={unread} onView={onView} onClose={onClose} onCharacter={onCharacter} />
+			<Header store={store} version={version} view={view} unread={unread} onView={onView} onClose={onClose} onCharacter={onCharacter} onPlaylist={onPlaylist} />
 			<div className="body">
 				<Rail tab={view} onTab={(t) => onView(t)} />
 				<main className="content">

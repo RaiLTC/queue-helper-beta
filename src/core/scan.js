@@ -3,7 +3,7 @@
 
 import { forecast, initCache, localPlaysOf, saveCache } from './forecast.js';
 import { MODES } from './modes/index.js';
-import { MINDBLOCK, SKILLS, gameRows, geneticsFor, isLnMap, mapNames, num, queueKey, readQueue, setting } from './game.js';
+import { MINDBLOCK, SKILLS, gameRows, geneticsFor, isLnMap, mapNames, num, playlistQueue, queueKey, readQueue, setting } from './game.js';
 import { barKnots, barOf, restedFatigue, stageOf } from './rules/fatigue.js';
 import { fatigueGenesOf } from './rules/genes.js';
 import { SETTINGS } from './settings.js';
@@ -27,12 +27,12 @@ export class ScanError extends Error {}
 /**
  * What a forecast needs, read once: the character (the game's, or `characterId`), its strain now, the queue, and the
  * simulator's settings. A scan forecasts the queue with it; Suggest forecasts many queues with the same one.
- * @param {{ api: any, hours: number, runs: number, quick?: boolean, characterId?: number, onProgress: (p: ScanProgress) => void }} o
+ * @param {{ api: any, hours: number, runs: number, quick?: boolean, characterId?: number, playlistId?: number, onProgress: (p: ScanProgress) => void }} o
  */
 /** The longest queue (one pass, in hours) a scan reads. */
 export const MAX_QUEUE_HOURS = 3;
 
-export async function prepareScan({ api, hours, runs, quick = false, characterId = 0, onProgress }) {
+export async function prepareScan({ api, hours, runs, quick = false, characterId = 0, playlistId = 0, onProgress }) {
 	if (!api || typeof api.simulate !== 'function') throw new ScanError('noSimulator');
 	onProgress({ done: 0, text: 'reading' });
 	await initCache();
@@ -47,8 +47,11 @@ export async function prepareScan({ api, hours, runs, quick = false, characterId
 	const row = rows[0];
 	if (!row) throw new ScanError('noCharacter');
 
-	const queue = readQueue();
-	if (!queue) throw new ScanError('noQueue');
+	// the game's own character plays the dock's queue; another one, the playlist picked for it (the game hands add-ons
+	// only the queue of the character it plays)
+	const other = id !== gameId;
+	const queue = other ? (playlistId ? await playlistQueue(playlistId) : undefined) : readQueue();
+	if (!queue) throw new ScanError(other ? 'pickPlaylist' : 'noQueue');
 	if (!queue.entries.length) throw new ScanError('emptyQueue');
 	// a queue longer than MAX_QUEUE_HOURS a pass (a long playlist picked by mistake) is not read: every map in it is
 	// looked up and calibrated, which takes far too long
@@ -88,11 +91,11 @@ export async function prepareScan({ api, hours, runs, quick = false, characterId
 
 /**
  * Forecasts the queue the game is playing.
- * @param {{ api: any, hours: number, runs: number, quick?: boolean, characterId?: number, signal: AbortSignal, onProgress: (p: ScanProgress) => void }} options
+ * @param {{ api: any, hours: number, runs: number, quick?: boolean, characterId?: number, playlistId?: number, signal: AbortSignal, onProgress: (p: ScanProgress) => void }} options
  * @returns {Promise<Forecast>}
  */
-export async function runScan({ api, hours, runs, quick = false, characterId = 0, signal, onProgress }) {
-	const { me, row, queue, ctx, id, gameId, startMinutes, strainFrom, knots, nowBar } = await prepareScan({ api, hours, runs, quick, characterId, onProgress });
+export async function runScan({ api, hours, runs, quick = false, characterId = 0, playlistId = 0, signal, onProgress }) {
+	const { me, row, queue, ctx, id, gameId, startMinutes, strainFrom, knots, nowBar } = await prepareScan({ api, hours, runs, quick, characterId, playlistId, onProgress });
 	const endSec = hours * 3600;
 	let result;
 	try {

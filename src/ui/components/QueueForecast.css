@@ -3,7 +3,8 @@
 .queue { --row: 46px; }
 
 /* every row is the same height and the list shows exactly five, so the last one is never cut in half */
-.rows { max-height: calc(var(--row) * 5); overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+/* the scrollbar's room is kept with a map open too, so nothing shifts when it closes; a gap keeps it off the rows */
+.rows { max-height: calc(var(--row) * 5); overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding-right: 8px; }
 .rows::-webkit-scrollbar { width: 6px; }
 .rows::-webkit-scrollbar-thumb { background: #3a3b45; border-radius: 3px; }
 .row {
@@ -12,7 +13,7 @@
 	content-visibility: auto; contain-intrinsic-size: auto var(--row);
 }
 /* the header has no scrollbar under it: 6px more on the right keeps its columns over the rows' */
-.row-head { height: auto; color: var(--muted); font-size: 11px; border-top: 0; padding: 6px 16px 6px 0; }
+.row-head { height: auto; color: var(--muted); font-size: 11px; border-top: 0; padding: 6px 24px 6px 0; }
 /* the song over its difficulty, like a name over its role */
 /* the queue number sits at the card's left edge, in line with the title; the map follows 20px from that edge
    (a narrower gap than between the other columns), leaving room on the right for more columns later */
@@ -40,7 +41,7 @@
 .rows .row { padding-left: 8px; }
 
 /* a row picked: the others fold away (MapDetail's fold styles, XpPage.css), and the list shows its breakdown in full */
-.rows.one { max-height: none; overflow: visible; }
+.rows.one { max-height: none; }
 /* scrolled by hand: it settles with a whole map at the top (the wheel steps two maps, motion.ts useStepScroll) */
 .rows:not(.one) { scroll-snap-type: y mandatory; }
 .rows > .map-item { scroll-snap-align: start; }

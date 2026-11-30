@@ -18,6 +18,7 @@ export type ScanState =
 
 /** A character in the picker: from the game's database. */
 export type CharacterInfo = { id: number, name: string, generation: number, inGame: boolean };
+export type PlaylistInfo = { id: number, name: string, maps: number };
 
 /** Suggest: running (which step, how far into it, what it's trying), done (the suggestion), or failed. */
 export type SuggestState =
@@ -40,6 +41,9 @@ export type State = {
 	/** The characters to pick from (the picker shows with two or more), and the one picked (0: the game's). */
 	characters: CharacterInfo[],
 	characterId: number,
+	/** Another character picked: its saved playlists, and the one its forecast reads (0: none picked yet). */
+	playlists: PlaylistInfo[],
+	playlistId: number,
 	view: View,
 	/** The look-ahead for the next scan: starts at the setting, the scan bar's field changes it for this session. */
 	lookAhead: number,

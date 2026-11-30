@@ -290,6 +290,37 @@ export async function historyMaps(row, skipIds, { days = 7, top = 5, easy = 0 } 
   return [...best, ...cool];
 }
 
+/** Whether the game keeps playlists per character (a `characterId` column), or one list for all. */
+const playlistsPerCharacter = async () => num((await gameRows("SELECT COUNT(*) AS n FROM pragma_table_info('playlist') WHERE name = 'characterId'"))?.[0]?.n) > 0;
+
+/** A character's saved playlists with maps in them, from the game's database: id, name, maps. The game hands add-ons
+ *  only the queue of the character it plays, so another character's forecast reads one of these instead. */
+export async function playlistsOf(characterId) {
+  const own = await playlistsPerCharacter();
+  const rows = await gameRows(`SELECT p.id AS id, p.name AS name, (SELECT COUNT(*) FROM playlist_entry e WHERE e.playlistId = p.id) AS maps FROM playlist p${own ? ' WHERE p.characterId = ?' : ''} ORDER BY p.name COLLATE NOCASE`, own ? [characterId] : []);
+  return (rows || []).map(r => ({ id: num(r.id), name: String(r.name || ''), maps: num(r.maps) })).filter(p => p.maps > 0);
+}
+
+/** A saved playlist as a queue, in the shape readQueue gives the dock's (undefined: no such playlist). */
+export async function playlistQueue(id) {
+  const [rows, head] = await Promise.all([
+    gameRows('SELECT beatmapId, rate, mods, repeat FROM playlist_entry WHERE playlistId = ? ORDER BY position, rowid', [id]),
+    gameRows('SELECT name FROM playlist WHERE id = ? LIMIT 1', [id]),
+  ]);
+  if (!rows || !head || !head[0]) return undefined;
+  const names = await mapNames();
+  return {
+    label: String(head[0].name || ''), from: 'playlist',
+    entries: rows.map(r => {
+      const beatmapId = num(r.beatmapId), rate = num(r.rate);
+      const mods = String(r.mods || '').split(',').map(m => m.trim()).filter(Boolean);
+      // a rate of 0 is no locked rate (writePlaylist writes it that way)
+      return { beatmapId, title: names[beatmapId] || `Map ${beatmapId}`, lockedRate: rate > 0 ? rate : undefined, lockedMods: rate > 0 || mods.length ? mods : undefined,
+        repeat: Math.max(1, num(r.repeat) || 1), played: 0, lengthSec: catalogLen[beatmapId] || 0 };
+    }),
+  };
+}
+
 /** Writes `entries` (queue entries: beatmapId, lockedRate, lockedMods, repeat) into the character's playlist `name`,
  *  replacing what it held; created when missing, unless `mustExist` (overriding the current playlist). The way the
  *  official sim writes its playlists: one database write for the lot. Returns whether it was created. */
@@ -298,7 +329,7 @@ export async function writePlaylist(row, name, entries, { mustExist = false } = 
   if (!SUGGESTED_PLAYLIST) throw new Error('Give the playlist a name.');
   const db = window.db;
   if (!db || !db.write) throw new Error('The game has not opened its database yet.');
-  const hasChar = num((await gameRows("SELECT COUNT(*) AS n FROM pragma_table_info('playlist') WHERE name = 'characterId'"))?.[0]?.n) > 0;
+  const hasChar = await playlistsPerCharacter();
   const findId = async () => { const r = await gameRows(hasChar ? 'SELECT id FROM playlist WHERE name = ? AND characterId = ? ORDER BY id LIMIT 1' : 'SELECT id FROM playlist WHERE name = ? ORDER BY id LIMIT 1', hasChar ? [SUGGESTED_PLAYLIST, row.id] : [SUGGESTED_PLAYLIST]); return r && r[0] ? num(r[0].id) : undefined; };
   let id = await findId();
   const created = id === undefined;

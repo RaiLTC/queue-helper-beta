@@ -9,6 +9,10 @@ const PATHS = {
 	bulb: ['M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7', 'M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3', 'M9.7 17l4.6 0'],
 	close: ['M18 6l-12 12', 'M6 6l12 12'],
 	chevron: ['M9 6l6 6l-6 6'],
+	// Suggest's change list: a map swapped for another, moved, or new
+	swap: ['M7 10h14l-4 -4', 'M17 14h-14l4 4'],
+	moved: ['M3 9l4 -4l4 4m-4 -4v14', 'M21 15l-4 4l-4 -4m4 4v-14'],
+	plus: ['M12 5l0 14', 'M5 12l14 0'],
 	// the Jam tab (Speed Jam and Memory): Speed Jam's dial
 	jam: ['M3.5 17a9 9 0 1 1 17 0', 'M12 17l5 -5', 'M12 17m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0', 'M4 20.5h16'],
 

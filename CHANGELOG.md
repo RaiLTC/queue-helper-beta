@@ -9,10 +9,13 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Suggest: Mode for each option (Steady, Steady within, Max XP)
 - Suggest: Deadweight
 - Drag the window by its header
+- Suggest: see what changed in your queue
+- Suggest: Override playlist
+- Pick a playlist for other characters
 
 ### Changed
 
-- Suggest holds the zone you're in
+- Suggest holds the zone you're in, and Steady keeps the strain level
 - One window size
 - Wheel scrolls two maps at a time in Queue Forecast and Per Map
 - Map lists fold smoother
@@ -24,6 +27,8 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Number fields losing what you type
 - Game cursor over the window on open
 - Cold snow swinging around
+- Other characters using your queue
+- Map lists shifting when a map closes
 
 ## [1.0.0] - 2026-11-29
 

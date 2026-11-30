@@ -5,6 +5,7 @@
 import { useMemo, useState } from 'react';
 import { writePlaylist } from '../../core/game.js';
 import { SKILLS } from '../../core/game.js';
+import { type Change, changesOf } from '../../core/changes.js';
 import type { Entry, Ranked } from '../../core/suggest.js';
 import { type Settings, subOf } from '../../settings.js';
 import { TEXT } from '../../text.js';
@@ -22,16 +23,31 @@ import { type Store, createStore, useStore } from '../store.js';
 const T = TEXT.suggest;
 const keyOf = (e: Entry) => `${e.beatmapId}@${e.lockedRate ?? ''}`;
 
-/** A row of the suggested queue: its map's background, song over difficulty, what it does to strain, its repeats and
- *  what changed. */
-const QueueRow = ({ store, e, role, change }: { store: Store, e: Entry, role?: string, change?: string }) => {
+/** A map in the change list: its background, song over difficulty. */
+const MapCell = ({ store, e, wide }: { store: Store, e: Entry, wide?: boolean }) => {
 	const { title, difficulty } = mapParts(e.title);
 	return (
-		<div {...backdrop(useBackground(store, e.beatmapId), 'sg-row')}>
-			<span className="map-cell"><span className="ellipsis" title={e.title}>{title}</span>{difficulty && <span className="ellipsis muted">{difficulty}</span>}</span>
-			<span className={`sg-role ${role ?? ''}`}>{role ? T.roles[role] : ''}</span>
-			<span className="sg-rep">×{e.repeat}</span>
-			<span className="sg-change">{change}</span>
+		<span {...backdrop(useBackground(store, e.beatmapId), wide ? 'sg-map wide' : 'sg-map')}>
+			<span className="ellipsis" title={e.title}>{title}</span>{difficulty && <span className="ellipsis muted">{difficulty}</span>}
+		</span>
+	);
+};
+
+/** One row of the change list: your queue's place, the map (and what took its place), its repeats and the change. */
+const ChangeRow = ({ store, c, place }: { store: Store, c: Change, place: number }) => {
+	const was = c.from?.repeat, now = c.to?.repeat;
+	const reps = c.kind === 'dropped' || c.kind === 'swap' || c.kind === 'new' || was === now ? `×${now ?? was}` : `×${was} → ×${now}`;
+	const more = was !== undefined && now !== undefined && now > was, less = was !== undefined && now !== undefined && now < was;
+	const label = { same: '', moved: T.moved, swap: T.swapped, dropped: T.dropped, new: T.added }[c.kind];
+	return (
+		<div className={`sg-row ${c.kind}`}>
+			<span className="muted sg-place">{c.kind === 'new' ? '+' : place}</span>
+			{c.kind === 'same' || c.kind === 'dropped' ? <MapCell store={store} e={c.from!} wide />
+				: c.kind === 'new' ? <><span className="muted sg-none">–</span><span className="sg-icon add"><Icon name="plus" /></span><MapCell store={store} e={c.to!} /></>
+					: c.kind === 'swap' ? <><MapCell store={store} e={c.from!} /><span className="sg-icon swap"><Icon name="swap" /></span><MapCell store={store} e={c.to!} /></>
+						: <><MapCell store={store} e={c.from!} /><span className="sg-icon moved"><Icon name="moved" /></span><span className="muted">{T.nowAt(c.now!)}</span></>}
+			<span className={more ? 'sg-rep good' : less ? 'sg-rep warn' : 'sg-rep'}>{reps}</span>
+			<span className={`sg-change ${c.kind}`}>{label}</span>
 		</div>
 	);
 };
@@ -54,6 +70,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const unsupported = useStore(store, (st) => st.unsupported);
 	const [name, setName] = useState<string>(T.defaultName);
 	const [saved, setSaved] = useState<number>(0);
+	const [overridden, setOverridden] = useState<number>(0);
 	// Maps ranked: folded at first
 	const [rankOpen, setRankOpen] = useState(false);
 	const running = s.status === 'running';
@@ -100,12 +117,14 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const peakMode = mode === 'cool' || mode === 'heat';
 	const peakText = (t: number) => (t <= 0 ? T.peakNow : Number.isFinite(t) ? durShort(t) : T.peakNever);
 	const gain = peakMode ? (Number.isFinite(base.peakAt) && base.peakAt > 0 ? 1 - best.peakAt / base.peakAt : 0) : base.score > 0 ? best.score / base.score - 1 : 0;
-	const roleOf = (e: Entry) => ranked.find((r: Ranked) => keyOf(r.entry) === keyOf(e))?.role;
-	const before = new Map(base.entries.map((e) => [keyOf(e), e.repeat]));
-	const after = new Set(best.entries.map(keyOf));
-	const dropped = base.entries.filter((e) => !after.has(keyOf(e)));
+	const changes = changesOf(base.entries, best.entries);
+	const changed = changes.filter((c) => c.kind !== 'same' || c.from!.repeat !== c.to!.repeat).length;
 	const save = async () => {
 		try { await writePlaylist(s.result.row, name.trim() || T.defaultName, best.entries); setSaved(Date.now()); } catch { setSaved(-1); }
+	};
+	// the playlist the queue plays, rewritten with the suggestion (the game rebuilds the queue from it)
+	const override = async () => {
+		try { await writePlaylist(s.result.row, s.result.label, best.entries, { mustExist: true }); setOverridden(Date.now()); } catch { setOverridden(-1); }
 	};
 
 	return (
@@ -135,19 +154,16 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 			)}
 			{!same && (
 				<div className="card sg-queue">
-					<div className="card-head"><span className="card-title">{T.queue}</span><span className="muted">{T.tried(s.result.tried)}</span></div>
+					<div className="card-head"><span className="card-title">{T.queue}</span><span className="muted">{T.fromYours} · {T.changes(changed)}</span></div>
 					<div className="sg-list">
-						{best.entries.map((e, i) => {
-							const was = before.get(keyOf(e));
-							const change = was === undefined ? T.added : was !== e.repeat ? T.repeat(was, e.repeat) : '';
-							return <QueueRow key={`${keyOf(e)}:${i}`} store={store} e={e} role={roleOf(e)} change={change} />;
-						})}
+						{changes.map((c, i) => <ChangeRow key={i} store={store} c={c} place={i + 1} />)}
 					</div>
-					{dropped.length > 0 && <div className="sg-dropped muted">{T.dropped}: {dropped.map((e) => mapParts(e.title).title).join(', ')}</div>}
 					<div className="sg-save">
 						<label className="field"><span className="field-label">{T.name}</span><input value={name} onChange={(e) => setName(e.currentTarget.value)} /></label>
 						<button type="button" className="btn" onClick={() => void save()}>{saved > 0 ? T.saved : T.save}</button>
+						<button type="button" className="btn-outline" title={s.result.label || undefined} onClick={() => void override()}>{overridden > 0 ? T.overridden : T.override}</button>
 						{saved < 0 && <span className="error">{TEXT.errors.unknown as string}</span>}
+						{overridden < 0 && <span className="error">{T.noPlaylist}</span>}
 					</div>
 				</div>
 			)}

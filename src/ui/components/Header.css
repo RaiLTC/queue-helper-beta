@@ -36,4 +36,5 @@
 .char-menu button:hover { background: var(--hover); }
 .char-menu button[aria-checked='true'] { background: var(--soft); color: var(--ink); }
 .char-menu .muted { margin-left: auto; }
+.char-empty { padding: 7px 10px; font-size: var(--fs-body); }
 .char-now { padding: 0 6px; border-radius: 999px; font-size: 10.5px; line-height: 16px; color: var(--ink); background: var(--soft); }

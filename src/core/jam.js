@@ -14,13 +14,13 @@ import { gainsOf, prepareScan } from './scan.js';
  */
 
 /**
- * @param {{ api: any, hours: number, runs: number, characterId?: number, count: number, signal: AbortSignal,
+ * @param {{ api: any, hours: number, runs: number, characterId?: number, playlistId?: number, count: number, signal: AbortSignal,
  *   onProgress: (p: { done: number, text?: string }) => void }} o
  * @returns {Promise<JamMap[]>}
  */
-export async function runJam({ api, hours, runs, characterId = 0, count, signal, onProgress }) {
+export async function runJam({ api, hours, runs, characterId = 0, playlistId = 0, count, signal, onProgress }) {
 	onProgress({ done: 0 });
-	const { queue, ctx } = await prepareScan({ api, hours, runs, quick: true, characterId, onProgress: () => {} });
+	const { queue, ctx } = await prepareScan({ api, hours, runs, quick: true, characterId, playlistId, onProgress: () => {} });
 	const r = await forecast(queue, { ...ctx, quick: true }, () => {}, signal);
 	const gain = await gainsOf(r, queue);
 	/** A simulator answer's Speed Jam and Memory with the bonuses in, as play `like` takes them (its mindblock). */

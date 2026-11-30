@@ -52,6 +52,8 @@ export type Settings = {
 	suggestCool: 'xp' | 'max',
 	suggestHeat: 'xp' | 'max',
 	suggestDead: 'xp' | 'steady' | 'within',
+	/** The playlist last picked for each other character, by character id. */
+	playlistFor: Record<string, number>,
 	/** Levels: follow the upgrade routes from Gemini's level up sim (when it's installed). */
 	followRoutes: boolean,
 	stageEffects: boolean,
@@ -101,6 +103,7 @@ export const DEFAULTS: Settings = {
 	suggestCool: 'max',
 	suggestHeat: 'max',
 	suggestDead: 'xp',
+	playlistFor: {},
 	stageEffects: true,
 	stageParticles: true,
 	stageGlow: true,
