@@ -24,7 +24,7 @@
 .bar-seg { transform-origin: left; animation: qh-grow-x var(--dur-4) var(--ease-out) both; }
 .bar-needle { animation: qh-drop var(--dur-3) var(--ease-pop) 300ms both; }
 .bar-needle.ghost, .ghost-time { animation: qh-fade var(--dur-3) var(--ease-out) 420ms both; }
-.bar-needle.ghost { transition: left 90ms linear; }
-.ghost-time { transition: left 90ms linear; }
+.bar-needle.ghost { transition: left var(--glide) var(--ease-out); }
+.ghost-time { transition: left var(--glide) var(--ease-out); }
 .bar-label > * { animation: qh-rise var(--dur-3) var(--ease-out) 200ms both; }
 .stage-name { display: inline-block; }

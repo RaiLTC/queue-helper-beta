@@ -93,11 +93,14 @@ export const StrainGraph = ({ store, wide = false }: { store: Store, wide?: bool
 					</g>
 				))}
 				<path className="strain" d={line} pathLength={1} />
+				{/* the hover line and dot glide between the 10-minute points (moved by transform, StrainGraph.css) */}
 				{dot && (
-					<>
-						<line className="cursor" x1={x(dot.t)} x2={x(dot.t)} y1={Y0} y2={Y1} />
-						<circle className="cursor-dot" cx={x(dot.t)} cy={y(averageAt(f.samples, span, dot.t))} r={4} />
-					</>
+					<g className="cursor-at" style={{ transform: `translate(${x(dot.t).toFixed(1)}px, 0px)` }}>
+						<line className="cursor" x1={0} x2={0} y1={Y0} y2={Y1} />
+						<g className="cursor-y" style={{ transform: `translate(0px, ${y(averageAt(f.samples, span, dot.t)).toFixed(1)}px)` }}>
+							<circle className="cursor-dot" cx={0} cy={0} r={4} />
+						</g>
+					</g>
 				)}
 			</svg>
 		</div>

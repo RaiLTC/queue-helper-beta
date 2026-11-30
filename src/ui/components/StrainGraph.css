@@ -17,3 +17,7 @@
 .band, .penalty-line, .band-label { animation: qh-fade var(--dur-3) var(--ease-out) both; }
 .strain { stroke-dasharray: 1; animation: qh-draw 1100ms var(--ease-in-out) 150ms both; }
 .cursor-dot { transform-box: fill-box; transform-origin: center; animation: qh-pop var(--dur-2) var(--ease-pop); }
+
+/* hovering: the line and dot glide to the next 10-minute point instead of jumping */
+.cursor-at, .cursor-y { transition: transform var(--glide) var(--ease-out); }
+.window.no-charts .cursor-at, .window.no-charts .cursor-y { transition: none; }

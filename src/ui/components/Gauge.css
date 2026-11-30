@@ -21,6 +21,6 @@
 
 /* the forecast needle glides to the graph's hovered time, round the dial (it's turned, not redrawn), and its time
    follows; quick and linear, like the bar's */
-.needle.ghost { transition: transform 90ms linear; animation-fill-mode: backwards; }
-.ghost-label { transform-box: view-box; transition: transform 90ms linear; }
+.needle.ghost { transition: transform var(--glide) var(--ease-out); animation-fill-mode: backwards; }
+.ghost-label { transform-box: view-box; transition: transform var(--glide) var(--ease-out); }
 .window.no-charts .needle.ghost, .window.no-charts .ghost-label { transition: none; }

@@ -23,6 +23,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Queue Forecast and Levels fit the window without scrolling
 - Scrolling moves two maps at a time and never stops halfway through a map
 - Opening and closing a map in the list is smoother
+- Hovering Strain over time moves smoothly from point to point
 - Stop now ends Scan, Suggest and Jam right away
 - Queues longer than 3 hours show a message instead of scanning
 - Levels times are coloured by size (minutes, hours, days), and very long waits show in months and years
