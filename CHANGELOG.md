@@ -6,38 +6,37 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 
 ### Added
 
-- Suggest: Mode for each option (Steady, Steady within, Max XP)
-- Suggest: Deadweight
-- Drag the window by its header
-- Suggest: see what changed in your queue
-- Suggest: Override playlist
-- Pick a playlist for other characters
-- Suggest: Current goal
-- Suggest: XP breakdown
-- Small window until the first scan
+- Suggest: pick a Mode for each option (Steady, Steady within 6 h, Max XP)
+- Suggest: Deadweight finds the maps in your queue that give the least XP
+- Suggest: see what changed in your queue (dropped, swapped, moved, new maps)
+- Suggest: Override playlist saves the suggestion over your current playlist
+- Suggest: "Current" goal counts only the skills your queue trains now
+- Suggest: click the XP numbers to see XP per skill
+- Pick which playlist to use when you look at another character
+- Move the window by dragging its title bar
+- The window starts small and opens up after your first scan
 
 ### Changed
 
-- Suggest holds the zone you're in, and Steady keeps the strain level and clear of the zone's edges
-- Queue Forecast fills the window
-- Levels fits the window
-- Suggest shows XP an hour, maps and plays
-- Levels times coloured by unit, long waits in months and years
-- One window size
-- Wheel scrolls two maps at a time in Queue Forecast and Per Map
-- Map lists fold smoother
-- Stop ends Scan, Suggest and Jam at once
-- Queues over 3 h a pass show an error
+- Steady now keeps your strain in the same zone for longer, without dropping your maps
+- Suggest shows XP per hour, number of maps and plays for both queues
+- Queue Forecast and Levels fit the window without scrolling
+- Scrolling moves two maps at a time and never stops halfway through a map
+- Opening and closing a map in the list is smoother
+- Stop now ends Scan, Suggest and Jam right away
+- Queues longer than 3 hours show a message instead of scanning
+- Levels times are coloured by size (minutes, hours, days), and very long waits show in months and years
 
 ### Fixed
 
-- Number fields losing what you type
-- Game cursor over the window on open
-- Cold snow swinging around
-- Other characters using your queue
-- Map lists shifting when a map closes
-- × sign cut in half
-- Steady dropping most of your queue
+- Typing in number fields (like Look ahead) could select the number again
+- The game's cursor showed over the window when it opened
+- Snow at Cold swung around instead of falling
+- Looking at another character used your own queue
+- Map lists jumped sideways when a map closed
+- The × sign showed cut in half in game
+- The add-on got slower the longer it stayed open
+- Switching characters quickly could show the wrong character's playlists
 
 ## [1.0.0] - 2026-11-29
 

@@ -97,7 +97,21 @@ export const initCache = () => {
   })();
   return cacheLoaded;
 };
+// Writing the answers copies and stores all of them (up to CACHE_MAX), so it happens at most every SAVE_EVERY_MS, not
+// after every forecast (Suggest runs hundreds): written that often it slowed the game more the longer it ran
+const SAVE_EVERY_MS = 30000;
+let saveTimer = 0;
+/** Stores the new answers soon (at most every SAVE_EVERY_MS). */
 export const saveCache = () => {
+  if (!simCache || !cacheDirty || saveTimer) return;
+  saveTimer = setTimeout(() => { saveTimer = 0; writeCache(); }, SAVE_EVERY_MS);
+};
+/** Stores the new answers now (the add-on is closing for good). */
+export const flushCache = () => {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+  writeCache();
+};
+const writeCache = () => {
   if (!simCache || !cacheDirty) return;
   // the newest first, up to the cap; old ones (past a day) go
   const now = Date.now();

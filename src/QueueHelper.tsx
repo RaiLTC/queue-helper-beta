@@ -12,6 +12,7 @@ import type { Mode } from './core/modes/index.js';
 import { LIMITS, type Settings, settingsStore, subOf } from './settings.js';
 import { TEXT } from './text.js';
 import { releaseBackgrounds } from './core/backgrounds.js';
+import { flushCache } from './core/forecast.js';
 import { runSuggest } from './core/suggest.js';
 import { playlistsOf } from './core/game.js';
 import { runJam } from './core/jam.js';
@@ -104,6 +105,7 @@ export class QueueHelper extends ReactAddon {
 		this.scanning?.abort();
 		this.detach?.();
 		releaseBackgrounds();
+		flushCache();
 		await super.onUnmount();
 	}
 
@@ -219,9 +221,13 @@ export class QueueHelper extends ReactAddon {
 		}
 	}
 
+	/** The character picked last (its playlists may still be loading). */
+	private picking = 0;
+
 	/** Shows another character (0: back to the game's), and scans for it. Another character's forecast reads one of
 	 *  its saved playlists: the one last picked for it, or its only one. */
 	private async pickCharacter(id: number): Promise<void> {
+		this.picking = id;
 		const { characters, settings } = this.store.get();
 		const inGame = characters.find((c) => c.inGame)?.id ?? 0;
 		const characterId = id === inGame ? 0 : id;
@@ -229,6 +235,8 @@ export class QueueHelper extends ReactAddon {
 		if (characterId) {
 			try { playlists = await playlistsOf(characterId); } catch (e) { this.log.error('reading the playlists failed', e); }
 		}
+		// another character picked while this one's playlists were read: that pick wins
+		if (this.picking !== id) return;
 		const last = settings.playlistFor?.[String(characterId)];
 		const playlistId = playlists.find((p) => p.id === last)?.id ?? (playlists.length === 1 ? playlists[0]!.id : 0);
 		// the last character's forecast goes: it isn't this one's
