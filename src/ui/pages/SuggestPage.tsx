@@ -95,8 +95,9 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const sub = useStore(store, (st) => subOf(st.settings));
 	const hours = useStore(store, (st) => st.lookAhead);
 	// each kind's Mode: its options, and the setting it's kept in
-	const subs: Record<Settings['suggestMode'], { key: 'suggestSteady' | 'suggestCool' | 'suggestHeat' | 'suggestDead', options: [string, string][] }> = {
+	const subs: Record<Settings['suggestMode'], { key: 'suggestSteady' | 'suggestNew' | 'suggestCool' | 'suggestHeat' | 'suggestDead', options: [string, string][] }> = {
 		best: { key: 'suggestSteady', options: [['steady', T.steady], ['within', T.steadyWithin(hours)]] },
+		new: { key: 'suggestNew', options: [['steady', T.steady], ['within', T.steadyWithin(hours)], ['xp', T.maxXp]] },
 		cool: { key: 'suggestCool', options: [['xp', T.maxXp], ['max', T.maxCool]] },
 		heat: { key: 'suggestHeat', options: [['xp', T.maxXp], ['max', T.maxHeat]] },
 		dead: { key: 'suggestDead', options: [['xp', T.maxXp], ['steady', T.steady], ['within', T.steadyWithin(hours)]] },
@@ -157,7 +158,8 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const peakMode = mode === 'cool' || mode === 'heat';
 	const peakText = (t: number) => (t <= 0 ? T.peakNow : Number.isFinite(t) ? durShort(t) : T.peakNever);
 	const gain = peakMode ? (Number.isFinite(base.peakAt) && base.peakAt > 0 ? 1 - best.peakAt / base.peakAt : 0) : base.score > 0 ? best.score / base.score - 1 : 0;
-	const changes = changesOf(base.entries, best.entries);
+	// a new playlist isn't a change of yours: its maps, as they are
+	const changes: Change[] = s.result.fresh ? best.entries.map((to) => ({ kind: 'new', to })) : changesOf(base.entries, best.entries);
 	const changed = changes.filter((c) => c.kind !== 'same' || c.from!.repeat !== c.to!.repeat).length;
 	const save = async () => {
 		try { await writePlaylist(s.result.row, name.trim() || T.defaultName, best.entries); setSaved(Date.now()); } catch { setSaved(-1); }

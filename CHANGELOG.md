@@ -4,6 +4,10 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 
 ## [1.1.1] - 2026-11-30
 
+### Added
+
+- Suggest: New playlist builds a playlist from scratch for the skills you pick
+
 ### Changed
 
 - Suggest finds better new maps for your goal, using the XP players at your level really got (Accuracy most of all)

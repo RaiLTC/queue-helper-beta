@@ -228,7 +228,7 @@ export const TEXT = {
 		currentHelp: 'The skills your queue trains now',
 		goalOff: 'Deadweight counts total XP',
 		kind: 'Suggest',
-		kinds: { best: 'Playlist', cool: 'Cooldown', heat: 'Warm-up', dead: 'Deadweight' },
+		kinds: { best: 'Playlist', new: 'New playlist', cool: 'Cooldown', heat: 'Warm-up', dead: 'Deadweight' },
 		mode: 'Mode',
 		steady: 'Steady',
 		steadyWithin: (h: number) => `Steady within ${h} h`,
