@@ -95,7 +95,7 @@ const Version = ({ version, onUnlock }: { version: string, onUnlock: () => void 
 		c.at = now;
 		if (c.n >= 5) { c.n = 0; onUnlock(); }
 	};
-	return <span className="muted" onClick={click}>v{version}</span>;
+	return <button type="button" className="head-version muted" tabIndex={-1} onClick={click}>v{version}</button>;
 };
 
 export const Header = ({ store, version, view, unread, onView, onClose, onCharacter, onPlaylist, onUnlock }: Props) => (
