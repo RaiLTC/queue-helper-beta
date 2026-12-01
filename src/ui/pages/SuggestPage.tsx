@@ -185,7 +185,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 					<>
 						<div><div className="muted">{T.yours} · {T.inLookAhead(hours)}</div><div className="stat-value"><Xp value={base.score} /></div><QueueFacts q={base} hours={hours} /></div>
 						<div className="sg-arrow" aria-hidden="true">→</div>
-						<div><div className="muted">{T.suggested}</div><div className="stat-value"><Xp value={best.score} /></div><QueueFacts q={best} hours={hours} />{s.result.holds && !best.held && <div className="warn">{T.cantHold(TEXT.stages[s.result.zone]?.[0] ?? s.result.zone)}</div>}</div>
+						<div><div className="muted">{T.suggested}</div><div className="stat-value"><Xp value={best.score} /></div><QueueFacts q={best} hours={hours} />{s.result.holds && !best.held && <div className="warn">{best.leaveAt > 0 ? T.leavesIn(TEXT.stages[s.result.zone]?.[0] ?? s.result.zone, Math.round(best.leaveAt)) : T.cantHold(TEXT.stages[s.result.zone]?.[0] ?? s.result.zone)}</div>}</div>
 					</>
 				)}
 				<div className={gain > 0.002 ? 'sg-gain good' : 'sg-gain muted'}>{same ? T.noBetter : peakMode ? (Number.isFinite(base.peakAt) && Number.isFinite(best.peakAt) && best.peakAt < base.peakAt ? T.sooner(durShort(base.peakAt - best.peakAt)) : '') : `${gain >= 0 ? '+' : '−'}${(Math.abs(gain) * 100).toFixed(1)}%`}</div>

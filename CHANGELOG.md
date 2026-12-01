@@ -13,6 +13,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 
 - Suggest finds better new maps for every goal, using the XP the official sim and players at your level really got
 - Suggest builds playlists the way the official sim does, then drops weak maps and repeats good ones
+- Suggest: a playlist that slowly drifts out of your zone says about when it leaves
 
 ### Fixed
 

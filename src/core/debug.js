@@ -47,7 +47,8 @@ const SKILLS11 = ['accuracy', 'speed', 'stamina', 'jackspeed', 'coordination', '
 /** Every row of `sql`, or none. */
 const rows = async (sql, params = []) => { try { return (await gameRows(sql, params)) || []; } catch (_) { return []; } };
 
-/** Saves everything as one .json file (to the Downloads folder). Returns its name and size. */
+/** Saves everything as two .json files (to the Downloads folder): the data, and the kept simulations. Returns
+ *  their names and size. */
 export async function exportDebug(gameApi) {
 	await load();
 	await write();
@@ -65,6 +66,8 @@ export async function exportDebug(gameApi) {
 	};
 	// each table's layout, so the preview builds the same tables
 	const schema = Object.fromEntries((await rows("SELECT name, sql FROM sqlite_master WHERE type = 'table'")).filter((t) => t.name in tables).map((t) => [t.name, t.sql]));
+	// the medals (the add-on asks at most every 10 minutes, so they may not have been kept)
+	try { const res = await fetchT(`${API_URL}/v1/characters/${id}/medals`); if (res.ok) api[`${API_URL}/v1/characters/${id}/medals`] = await res.json(); } catch (_) {}
 	let catalog = null;
 	try { const res = await fetchT(`${API_URL}/v1/beatmap/catalog`, {}, 30000); if (res.ok) catalog = await res.json(); } catch (_) {}
 	const row = tables.character.find((c) => num(c.id) === id);
@@ -72,14 +75,23 @@ export async function exportDebug(gameApi) {
 	const official = skills ? await officialNear(skills, num(row.generation) || 1).catch(() => []) : [];
 	// the game's own settings the add-on reads (speed, mods, the delay between plays)
 	const game = Object.fromEntries(['rate', 'mods', 'autopilotDelay'].map((k) => [k, localStorage.getItem(k)]));
-	const data = { kind: 'queue-helper-debug', version: 1, at: Date.now(), me, game, queue: readQueue(), tables, schema, catalog, api, sims, cache: [...loadCache().entries()], official };
+	const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+	const data = { kind: 'queue-helper-debug', version: 1, at: Date.now(), me, game, queue: readQueue(), tables, schema, catalog, api, cache: [...loadCache().entries()], official };
+	// the kept simulations in a file of their own (queue-helper-sims-…), next to the data (queue-helper-debug-…)
+	const kept = { kind: 'queue-helper-sims', version: 1, at: Date.now(), sims };
+	const main = save(`queue-helper-debug-${stamp}.json`, data);
+	const simsFile = save(`queue-helper-sims-${stamp}.json`, kept);
+	return { name: `${main.name} + ${simsFile.name}`, bytes: main.bytes + simsFile.bytes, sims: sims.length };
+}
+
+/** Saves `data` as an indented .json file `name` (to the Downloads folder). */
+const save = (name, data) => {
 	// indented, so it can be read as well
 	const text = JSON.stringify(data, null, 2);
-	const name = `queue-helper-debug-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`;
 	const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
 	const a = document.createElement('a');
 	a.href = url; a.download = name;
 	document.body.appendChild(a); a.click(); a.remove();
 	setTimeout(() => URL.revokeObjectURL(url), 60000);
-	return { name, bytes: text.length, sims: sims.length };
-}
+	return { name, bytes: text.length };
+};
