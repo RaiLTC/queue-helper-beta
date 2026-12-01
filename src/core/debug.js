@@ -9,18 +9,18 @@ import { initCache, loadCache, officialNear } from './forecast.js';
 /** Whether answers are being kept (Settings → Debug → Keep every simulation). */
 export const debugState = { on: false };
 const DB = 'queue-helper-debug';
-let sims = null, api = null, dirty = false, timer = 0;
+let sims = null, api = null, calls = null, dirty = false, timer = 0;
 const open = () => new Promise((ok, no) => { const q = indexedDB.open(DB, 1); q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
 const read = async (db, key, empty) => new Promise((ok) => { const q = db.transaction('kv', 'readonly').objectStore('kv').get(key); q.onsuccess = () => ok(q.result ?? empty); q.onerror = () => ok(empty); });
 let loading = null;
 const load = () => loading || (loading = (async () => {
-	try { const db = await open(); sims = await read(db, 'sims', []); api = await read(db, 'api', {}); db.close(); } catch (_) { sims = []; api = {}; }
+	try { const db = await open(); sims = await read(db, 'sims', []); api = await read(db, 'api', {}); calls = await read(db, 'calls', []); db.close(); } catch (_) { sims = []; api = {}; calls = []; }
 })());
 const write = async () => {
 	timer = 0;
 	if (!dirty) return;
 	dirty = false;
-	try { const db = await open(); const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(sims, 'sims'); tx.objectStore('kv').put(api, 'api'); tx.oncomplete = () => db.close(); } catch (_) {}
+	try { const db = await open(); const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(sims, 'sims'); tx.objectStore('kv').put(api, 'api'); tx.objectStore('kv').put(calls, 'calls'); tx.oncomplete = () => db.close(); } catch (_) {}
 };
 const later = () => { dirty = true; if (!timer) timer = setTimeout(() => void write(), 30000); };
 
@@ -42,6 +42,56 @@ export const flushDebug = () => { if (timer) { clearTimeout(timer); void write()
 export const keptCount = async () => { await load(); return sims.length; };
 /** Forgets everything kept. */
 export const clearKept = async () => { await load(); sims = []; api = {}; dirty = true; await write(); };
+
+// ---- API calls (Settings → Debug → API calls): the newest 100 calls to the game and the servers, while Debug is shown ----
+
+/** Whether calls are logged (Debug shown). */
+export const callLog = { on: false };
+const CALLS_KEEP = 100;
+const listeners = new Set();
+let told = 0;
+// the list redraws at most every half second (Suggest makes many calls a second)
+const tell = () => { if (!told) told = setTimeout(() => { told = 0; for (const f of listeners) f(); }, 500); };
+/** Calls `f` when the log changes; returns the unsubscribe. */
+export const onCalls = (f) => { listeners.add(f); return () => listeners.delete(f); };
+/** The logged calls, newest first: { at, call, ms, answer?, error? }. */
+export const loggedCalls = async () => { await load(); return calls; };
+/** Turns logging on or off. */
+export const setCallLog = (on) => { callLog.on = !!on; if (on) void load(); };
+/** Logs one call that took from `at` until `end`. */
+export const logCall = (call, at, answer, error, end = Date.now()) => {
+	if (!callLog.on) return;
+	const entry = { at, call, ms: end - at, ...(error !== undefined ? { error: String(error) } : { answer }) };
+	void load().then(() => { calls.unshift(entry); calls.splice(CALLS_KEEP); later(); tell(); });
+};
+/** Forgets the logged calls. */
+export const clearCalls = async () => { await load(); calls = []; dirty = true; await write(); tell(); };
+
+const watched = new WeakMap();
+/** The game's `api`, with every method call logged (while logging is on). */
+export const watchApi = (gameApi) => {
+	if (!gameApi || typeof gameApi !== 'object') return gameApi;
+	let p = watched.get(gameApi);
+	if (!p) {
+		p = new Proxy(gameApi, {
+			get(target, key) {
+				const v = Reflect.get(target, key);
+				if (typeof v !== 'function') return v;
+				return (...args) => {
+					if (!callLog.on) return v.apply(target, args);
+					const at = Date.now(), call = `api.${String(key)}(${args.map((a) => JSON.stringify(a)).join(', ').slice(0, 300)})`;
+					let out;
+					try { out = v.apply(target, args); } catch (e) { logCall(call, at, undefined, e); throw e; }
+					if (out && typeof out.then === 'function') out.then((a) => logCall(call, at, a), (e) => logCall(call, at, undefined, e));
+					else logCall(call, at, out);
+					return out;
+				};
+			},
+		});
+		watched.set(gameApi, p);
+	}
+	return p;
+};
 
 const SKILLS11 = ['accuracy', 'speed', 'stamina', 'jackspeed', 'coordination', 'release', 'reading', 'consistency', 'concentration', 'speedjam', 'memory'];
 /** Every row of `sql`, or none. */

@@ -13,7 +13,7 @@ import { LIMITS, type Settings, settingsStore, subOf } from './settings.js';
 import { TEXT } from './text.js';
 import { releaseBackgrounds } from './core/backgrounds.js';
 import { flushCache } from './core/forecast.js';
-import { exportDebug, flushDebug, setDebug } from './core/debug.js';
+import { exportDebug, flushDebug, setCallLog, setDebug, watchApi } from './core/debug.js';
 import { runSuggest } from './core/suggest.js';
 import { playlistsOf } from './core/game.js';
 import { runJam } from './core/jam.js';
@@ -51,6 +51,7 @@ export class QueueHelper extends ReactAddon {
 	private readonly store = (() => {
 		const settings = loadSettings();
 		setDebug(settings.debug && settings.keepSims);
+		setCallLog(settings.debug);
 		return createStore({
 			open: false, suggest: { status: 'idle' }, jam: { status: 'idle' }, characters: [], characterId: 0, playlists: [], playlistId: 0, view: 'overview', lookAhead: settings.lookAhead, scan: { status: 'idle' }, forecast: null, hoverT: null,
 			unsupported: null, strainNow: null, settings, undo: null, passThrough: null, chatHole: '', fade: 'armed', near: true, padPreview: false,
@@ -112,6 +113,9 @@ export class QueueHelper extends ReactAddon {
 		await super.onUnmount();
 	}
 
+	/** The game's API, each call logged while Debug is shown (Settings → Debug → API calls). */
+	private get api() { return watchApi(this.game.api); }
+
 	/** The game mode picked in game, when the forecast doesn't support it (7K): its strain is shown as it is now. */
 	private noForecastMode: Mode | null = null;
 
@@ -125,7 +129,7 @@ export class QueueHelper extends ReactAddon {
 	/** A mode without a forecast: read its strain as it is now (one API call and one database read). */
 	private async readNow(mode: Mode): Promise<void> {
 		try {
-			const strainNow = await readStrainNow(this.game.api, mode);
+			const strainNow = await readStrainNow(this.api, mode);
 			if (this.noForecastMode === mode) this.store.set({ strainNow, scan: { status: 'idle' } });
 		} catch (e) {
 			const known = e instanceof ScanError ? TEXT.errors[e.message] : undefined;
@@ -157,7 +161,7 @@ export class QueueHelper extends ReactAddon {
 	/** The picker's characters: every one on this client with a name, the game's first. Read each time the window opens. */
 	private async loadCharacters(): Promise<void> {
 		try {
-			const api = this.game.api as { me?: (o: { ruleset: string }) => Promise<{ character_id?: number } | null> } | undefined;
+			const api = this.api as { me?: (o: { ruleset: string }) => Promise<{ character_id?: number } | null> } | undefined;
 			const me = await api?.me?.({ ruleset: 'mania4k' }).catch(() => null);
 			const gameId = Number(me?.character_id) || 0;
 			const rows = await gameCharacter.list();
@@ -183,7 +187,7 @@ export class QueueHelper extends ReactAddon {
 		try {
 			const { settings, lookAhead, characterId, playlistId } = store.get();
 			const result = await untilStopped(runSuggest({
-				api: this.game.api, hours: lookAhead, runs: settings.runsPerPlay, characterId, playlistId,
+				api: this.api, hours: lookAhead, runs: settings.runsPerPlay, characterId, playlistId,
 				goals: Array.isArray(settings.suggestGoals) ? settings.suggestGoals : [], mode: settings.suggestMode ?? 'best', sub: subOf(settings), knee: settings.suggestDiminish === false ? 0 : settings.suggestKnee ?? 2, signal: controller.signal,
 				onStep: ({ step, frac, text }) => { if (this.suggesting === controller) store.set({ suggest: { status: 'running', step, frac, text } }); },
 			}), controller.signal);
@@ -210,7 +214,7 @@ export class QueueHelper extends ReactAddon {
 		try {
 			const { settings, lookAhead, characterId } = store.get();
 			const maps = await untilStopped(runJam({
-				api: this.game.api, hours: lookAhead, runs: settings.runsPerPlay, characterId, playlistId: store.get().playlistId, count, signal: controller.signal,
+				api: this.api, hours: lookAhead, runs: settings.runsPerPlay, characterId, playlistId: store.get().playlistId, count, signal: controller.signal,
 				onProgress: ({ done, text }) => { if (this.suggesting === controller) store.set({ jam: { status: 'running', done, text } }); },
 			}), controller.signal);
 			store.set({ jam: { status: 'done', maps, at: store.get().forecast?.scannedAt ?? Date.now(), count } });
@@ -277,6 +281,7 @@ export class QueueHelper extends ReactAddon {
 		const next = { ...settings, ...patch };
 		settingsStore.save(next);
 		setDebug(next.debug && next.keepSims);
+		setCallLog(next.debug);
 		// a new default look-ahead also sets the scan bar's field
 		this.store.set({ settings: next, lookAhead: patch.lookAhead !== undefined ? next.lookAhead : lookAhead });
 	}
@@ -293,7 +298,7 @@ export class QueueHelper extends ReactAddon {
 		cue('scan');
 		try {
 			const forecast = await untilStopped(runScan({
-				api: this.game.api,
+				api: this.api,
 				hours: store.get().lookAhead,
 				characterId: store.get().characterId,
 				playlistId: store.get().playlistId,
@@ -333,7 +338,7 @@ export class QueueHelper extends ReactAddon {
 				onPlaylist={(id) => this.pickPlaylist(id)}
 				onView={(view) => this.setView(view)}
 				onSettings={(patch) => this.changeSettings(patch)}
-				onExport={(part) => exportDebug(this.game.api, part)}
+				onExport={(part) => exportDebug(this.api, part)}
 				seenBefore={() => this.seenBefore}
 			/>
 		);

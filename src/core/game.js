@@ -2,7 +2,7 @@
 // Reading the game: its database, the queue in the dock, and the server (medals, genetics, Tries, mindblock).
 
 import { rememberBackground, rememberCatalogBackground } from './backgrounds.js';
-import { debugState, recordApi } from './debug.js';
+import { callLog, debugState, logCall, recordApi } from './debug.js';
 import { PHYSICAL, cubicBezier, lerp } from './rules/fatigue.js';
 import { DAY_MS, asGenetics, recall } from './rules/genes.js';
 
@@ -67,11 +67,19 @@ export const withTimeout = (p, ms, what) => {
 export const fetchT = (url, opts = {}, ms = 15000) => {
   const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ac ? setTimeout(() => { logPerf('timeout', `${String(url).replace(/^https?:\/\//, '').split('?')[0]} after ${ms / 1000}s`); ac.abort(); }, ms) : 0;
+  const at = Date.now(), call = `${opts.method || 'GET'} ${String(url).replace(/^https?:\/\//, '')}`;
   return fetch(url, ac ? { ...opts, signal: ac.signal } : opts).then((res) => {
     // Debug: the game server's answers kept for the preview (not the catalog: the export reads it whole)
     if (debugState.on && res.ok && typeof res.clone === 'function' && String(url).startsWith(API_URL) && !String(url).includes('/catalog')) res.clone().json().then((b) => recordApi(url, b), () => {});
+    // Debug → API calls: the answer too, but not the catalog's (several MB)
+    if (callLog.on) {
+      const end = Date.now();
+      if (res.ok && typeof res.clone === 'function' && !String(url).includes('/catalog')) res.clone().json().then((b) => logCall(call, at, b, undefined, end), () => logCall(call, at, { status: res.status }, undefined, end));
+      else if (res.ok) logCall(call, at, { status: res.status }, undefined, end);
+      else logCall(call, at, undefined, `HTTP ${res.status}`, end);
+    }
     return res;
-  }).finally(() => clearTimeout(timer));
+  }, (e) => { logCall(call, at, undefined, e); throw e; }).finally(() => clearTimeout(timer));
 };
 /** Frames the game lost while something ran: long tasks (50ms+) from now until the returned stop() is called. */
 export const watchFrames = () => {

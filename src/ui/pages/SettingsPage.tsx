@@ -5,7 +5,7 @@ import { type AccentId, DEFAULTS, LIMITS, type Settings } from '../../settings.j
 import { TEXT } from '../../text.js';
 import { NumberField, Row, Segmented, Slider, Stepper, Switch } from '../components/controls.js';
 import { Icon } from '../components/Icon.js';
-import { EXPORTS, clearKept, keptCount } from '../../core/debug.js';
+import { EXPORTS, clearCalls, clearKept, keptCount, loggedCalls, onCalls } from '../../core/debug.js';
 import { type Store, useStore } from '../store.js';
 import { OSU_PINK } from '../theme.js';
 import { colorOf } from '../zones.js';
@@ -44,6 +44,73 @@ const Folder = ({ label, description, on = true, onChange, children }: { label: 
 	);
 };
 
+type Call = { at: number, call: string, ms: number, answer?: unknown, error?: string };
+// a time as it reads on this computer, to the second
+const timeOf = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+/** Debug → API calls: one closed line per call (newest first), its JSON when opened; a tick per line, and Copy copies
+ *  the ticked ones (all when none is ticked). */
+const ApiCalls = () => {
+	const [calls, setCalls] = useState<Call[]>([]);
+	const [ticked, setTicked] = useState<Set<number>>(new Set());
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		let live = true;
+		const read = () => void loggedCalls().then((c: Call[]) => { if (live) setCalls([...c]); });
+		read();
+		const off = onCalls(read);
+		return () => { live = false; off(); };
+	}, []);
+	// a call is known by when it started (and its call, for two in the same millisecond)
+	const keyOf = (c: Call) => c.at * 1000 + (c.call.length % 1000);
+	const picked = calls.filter((c) => ticked.has(keyOf(c)));
+	const all = calls.length > 0 && picked.length === calls.length;
+	const tick = (k: number, on: boolean) => setTicked((t) => { const n = new Set(t); if (on) n.add(k); else n.delete(k); return n; });
+	const copy = () => {
+		void navigator.clipboard?.writeText(JSON.stringify(picked.length ? picked : calls, null, 2)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => undefined);
+	};
+	return (
+		<details className="dbg dbg-calls">
+			<summary className="setting">
+				<span className="setting-label"><span>{`${T.apiCalls} (${calls.length})`}</span><span className="muted">{T.apiCallsHelp}</span></span>
+				<button type="button" className="btn-outline" disabled={!calls.length} onClick={(e) => { e.preventDefault(); copy(); }}>{copied ? T.copied : T.copy}</button>
+				<button type="button" className="btn-outline" disabled={!calls.length} onClick={(e) => { e.preventDefault(); setTicked(new Set()); void clearCalls(); }}>{T.clearButton}</button>
+			</summary>
+			{calls.length ? (
+				<div className="dbg-list">
+					<label className="dbg-select">
+						<input type="checkbox" checked={all} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !all; }} onChange={(e) => setTicked(e.target.checked ? new Set(calls.map(keyOf)) : new Set())} />
+						{T.selectAll}
+						{picked.length > 0 && <span className="muted">{T.selected(picked.length)}</span>}
+					</label>
+					{calls.map((c) => {
+						const k = keyOf(c);
+						return (
+							<div className="dbg-pick" key={k}>
+								<input type="checkbox" aria-label={T.selectCall} checked={ticked.has(k)} onChange={(e) => tick(k, e.target.checked)} />
+								<CallLine c={c} />
+							</div>
+						);
+					})}
+				</div>
+			) : <p className="muted dbg-none">{T.noCalls}</p>}
+		</details>
+	);
+};
+
+/** One call: its time, what was called and how long it took (or why it failed); its JSON, selectable, when opened. */
+const CallLine = ({ c }: { c: Call }) => {
+	const [open, setOpen] = useState(false);
+	const text = open ? JSON.stringify(c, null, 2) : '';
+	return (
+		<details className="dbg" onToggle={(e) => setOpen(e.currentTarget.open)}>
+			<summary><span>{`${timeOf(c.at)}   ${c.call}   ${c.error ? T.callFailed(c.error) : `${c.ms} ms`}`}</span></summary>
+			{/* a read-only field, as the game takes the focus (and the selection) from anything that isn't one */}
+			{open && <textarea className="dbg-text" readOnly spellCheck={false} rows={Math.min(30, text.split('\n').length)} value={text} />}
+		</details>
+	);
+};
+
 /** Debug (unlocked by clicking the version 5 times): keeping simulations, and exporting the data for the preview. */
 const Debug = ({ s, onChange, onExport }: { s: Settings, onChange: (patch: Partial<Settings>) => void, onExport: (part: string) => Promise<{ name: string, bytes: number }> }) => {
 	const [kept, setKept] = useState<number | null>(null);
@@ -67,6 +134,7 @@ const Debug = ({ s, onChange, onExport }: { s: Settings, onChange: (patch: Parti
 					</Row>
 				))}
 				<Row label={T.clearKept}><button type="button" className="btn-outline" disabled={!kept} onClick={() => void clearKept().then(() => setKept(0))}>{T.clearButton}</button></Row>
+				<ApiCalls />
 				<Row label={T.hideDebug}><button type="button" className="btn-outline" onClick={() => onChange({ debug: false })}>{T.hideButton}</button></Row>
 			</div>
 		</>
