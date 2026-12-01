@@ -14,7 +14,7 @@
 // Speed: the search forecasts with stored answers where it has them (quick mode borrows the nearest one), and only
 // the last step asks the simulator for every play.
 
-import { SKILLS, historyMaps, libraryMaps, num } from './game.js';
+import { SKILLS, historyMaps, libraryMaps, num, queueKey } from './game.js';
 import { forecast, knownMaps, officialLibraryFor, ownerOf, saveCache, sharedPlaysFor } from './forecast.js';
 import { gainsOf, prepareScan } from './scan.js';
 import { BAR_ZONES, stageOf } from './rules/fatigue.js';
@@ -28,6 +28,8 @@ const CURRENT_SHARE = 0.05;
 const MAX_REPEAT = 4;
 /** Top performers taken from the whole map catalog (split between the goals). */
 const LIBRARY_MAPS = 30;
+/** Playlists confirmed with exact answers at the end (the winner and the best from other starts). */
+const FINALISTS = 3;
 /** Maps in a built queue besides its coolers. */
 const BUILD_MAPS = 4;
 /** Playlist and New playlist: the size of a playlist the price sweep fills (as the official sim's). */
@@ -55,7 +57,7 @@ const ZONE_EDGES = { cold: [0, BAR_ZONES[0] / 2], warming: [BAR_ZONES[0] / 2, BA
 
 /**
  * @typedef {{ beatmapId: number, title: string, lockedRate?: number, lockedMods?: string[], repeat: number, lengthSec?: number }} Entry
- * @typedef {{ entry: Entry, rate: number, heat: number, sec: number, paired: number, role: 'heater' | 'steady' | 'cooler', from: 'queue' | 'history' | 'library' }} Ranked
+ * @typedef {{ entry: Entry, rate: number, perSec?: Record<string, number>, heat: number, sec: number, paired: number, role: 'heater' | 'steady' | 'cooler', from: 'queue' | 'history' | 'library' }} Ranked
  * @typedef {{ entries: Entry[], score: number, xp: number, samples: any[], peakAt: number, xpToPeak: number, held: boolean, leaveAt: number, tier: number, val: number, bySkill: Record<string, number> }} Tried
  *   `score`: the goal's XP over the look-ahead; `peakAt`: seconds until the strain is in Peak (0: it is, Infinity: never
  *   in the look-ahead); `xpToPeak`: the goal's XP till then; `held`: Playlist kept the zone it started in. A queue beats
@@ -106,6 +108,14 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	}
 	// Deadweight counts all XP: it weighs the queue's own maps, whatever the goal
 	const worth = (sk) => (mode === 'dead' || !goals.length || goals.includes(sk) ? 1 : 0);
+	// several skills picked: balanced. Each skill's XP counts as a share of its potential (the most XP a second any map
+	// gives it, set once the maps are ranked, as the official sim does), so a skill with small numbers isn't drowned out;
+	// the shares then combine as a geometric mean (evaluate)
+	const balanced = mode !== 'dead' && goals.length > 1;
+	/** @type {Record<string, number>} */
+	const weight = {};
+	/** @type {Record<string, number> | null} Playlist, balanced: each picked skill's shares in your queue, the least it may keep */
+	let keepSkills = null;
 	// Playlist (and Deadweight's and New playlist's Steady ones) hold the zone the strain is in now
 	const zone = stageOf(prep.nowBar);
 	const holds = mode === 'best' || ((mode === 'dead' || mode === 'new') && sub !== 'xp');
@@ -124,6 +134,8 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		const shown = r.samples.filter((x) => x.t <= span * 3600);
 		const gain = await gainsOf(r, q);
 		let score = 0, xp = 0, xpToPeak = 0;
+		/** @type {Record<string, number>} balanced: each picked skill's XP in shares of its potential */
+		const shares = {};
 		// when the strain is first in Peak: now, after some play, or never in the look-ahead
 		const inPeak = (b) => b >= BAR_ZONES[0] && b < BAR_ZONES[1];
 		const hit = r.samples.find((x) => inPeak(x.bar));
@@ -134,7 +146,7 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		for (const p of r.plays) for (const sk of SKILLS) {
 			if (p.end > span * 3600) break;
 			const g = gain(p, sk) * worth(sk);
-			xp += gain(p, sk); score += g; bySkill[sk] += gain(p, sk);
+			xp += gain(p, sk); score += g; bySkill[sk] += gain(p, sk); if (balanced && g) shares[sk] = (shares[sk] ?? 0) + g * (weight[sk] ?? 1);
 			if (p.end <= peakAt) xpToPeak += g;
 		}
 		// Playlist: the minutes out of the zone it started in, over the look-ahead; Steady also wants the strain level:
@@ -159,24 +171,28 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		const leaveFromNow = end / 3600 + leaveH;
 		const drifting = sub === 'steady' && leaveFromNow < STEADY_HOURS ? Math.ceil((STEADY_HOURS - leaveFromNow) * 10) : 0;
 		// what the mode must have (more is better), then the XP it wants
-		let tier = 0, val = score;
+		// balanced: the geometric mean of the shares (each plus one second's worth), so no picked skill is traded away for
+		// another: a skill left behind pulls the whole down, where a sum would let one skill's gain pay for another's loss
+		let tier = 0, val = balanced ? Math.exp(goals.reduce((t, sk) => t + Math.log((shares[sk] ?? 0) + 1), 0) / goals.length) : score;
 		// holding the zone comes first, but never by giving up most of the XP: a queue under KEEP_XP of yours ranks
 		// below any that keeps it (so Steady fixes a queue by adding maps, not by dropping them all)
-		if (holds) tier = -(Math.ceil(outSec / 60) + drifting) - (score < floor ? 1e6 : 0);
+		// Playlist, balanced: no picked skill may fall below your queue's (it improves your queue, not trades it away)
+		const dropsSkill = balanced && !fresh && keepSkills && goals.some((sk) => (shares[sk] ?? 0) < keepSkills[sk] * 0.98);
+		if (holds) tier = -(Math.ceil(outSec / 60) + drifting) - (val < floor || dropsSkill ? 1e6 : 0);
 		else if (mode === 'dead' || fresh) tier = 0;
 		else if (sub === 'max') { tier = Number.isFinite(peakAt) ? -Math.ceil(peakAt / 60) : -1e6; val = xpToPeak; }
 		else tier = Number.isFinite(peakAt) ? 0 : -1;
 		tried++;
 		// in the zone all along but drifting: about when it leaves (hours from now)
 		const leaveAt = outSec < 60 && drifting ? leaveFromNow : 0;
-		return { r, entries, score, xp, samples: shown, peakAt, xpToPeak, held: outSec < 60 && !drifting, leaveAt, tier, val, bySkill };
+		return { r, entries, score, xp, samples: shown, peakAt, xpToPeak, held: outSec < 60 && !drifting, leaveAt, tier, val, bySkill, shares };
 	};
 	/** Whether a queue beats another: a higher tier, or the same and more XP (by 0.1%; by any, Max Cooldown / Max Warm-up). */
 	const better = (a, b) => a.tier > b.tier || (a.tier === b.tier && (sub === 'max' ? a.val > b.val + 1 : a.val > b.val * 1.001));
 	const order = (a, b) => b.tier - a.tier || b.val - a.val;
-	const base = await evaluate(queue.entries);
+	let base = await evaluate(queue.entries);
 	// a new playlist owes your queue's XP nothing: it isn't a fix of it
-	floor = fresh ? 0 : base.score * KEEP_XP;
+	floor = fresh ? 0 : base.val * KEEP_XP;
 	stop();
 
 	// 3. rank: every map once (the queue's, your best and easiest of the last week, and the top performers in the whole
@@ -217,9 +233,18 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		const sec = num(p.lengthMin) * 60 + ctx.delaySec;
 		const gain = await gainsOf(one.r, { ...queue, entries: [e] });
 		const goalXp = SKILLS.reduce((t, sk) => t + gain(p, sk) * worth(sk), 0);
-		probes.push({ entry: { ...e, repeat: 1 }, rate: goalXp / Math.max(1, sec), sec, heat: ((num(p.minutes) - num(p.before)) / Math.max(1, sec)) * 60, paired: 0, role: 'steady', from });
+		const perSec = Object.fromEntries(goals.map((sk) => [sk, gain(p, sk) / Math.max(1, sec)]));
+		probes.push({ entry: { ...e, repeat: 1 }, rate: goalXp / Math.max(1, sec), perSec, sec, heat: ((num(p.minutes) - num(p.before)) / Math.max(1, sec)) * 60, paired: 0, role: 'steady', from });
 	}
 	stop();
+	// balanced: each skill's potential, its best XP a second among the maps; then every rate and your queue in shares
+	if (balanced) {
+		for (const sk of goals) { const top = Math.max(0, ...probes.map((x) => x.perSec[sk] ?? 0)); weight[sk] = top > 0 ? 1 / top : 0; }
+		for (const x of probes) x.rate = goals.reduce((t, sk) => t + (x.perSec[sk] ?? 0) * weight[sk], 0);
+		base = await evaluate(queue.entries);
+		floor = fresh ? 0 : base.val * KEEP_XP;
+		keepSkills = fresh ? null : base.shares;
+	}
 
 	// 4. coolers: the maps that bring the strain down; of the ones cooling well, the one giving the most XP while it does
 	at(3);
@@ -337,11 +362,18 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		}
 	}
 
-	// 8. exact: the winner and your queue, with real simulator answers for every play
+	// 8. exact: your queue and the finalists (the winner, and the best from each start), with real simulator answers for
+	// every play. The search scored them with borrowed answers, which can rank them wrong: the best once exact wins
 	at(7);
 	const exactBase = await evaluate(queue.entries, { exact: true });
-	at(7, 0.5);
-	const exactBest = await evaluate(best.entries, { exact: true });
+	const keyOf = (t) => queueKey(t.entries).join(',');
+	const finalists = [best, ...improved].filter((t, i, all) => all.findIndex((x) => keyOf(x) === keyOf(t)) === i).slice(0, FINALISTS);
+	let exactBest = null;
+	for (const [k, t] of finalists.entries()) {
+		at(7, (k + 1) / (finalists.length + 1));
+		const e = keyOf(t) === keyOf({ entries: queue.entries }) ? exactBase : await evaluate(t.entries, { exact: true });
+		if (!exactBest || order(e, exactBest) < 0) exactBest = e;
+	}
 	saveCache();
 	const strip = ({ entries, score, xp, samples, peakAt, xpToPeak, held, leaveAt, tier, val, bySkill }) => ({ entries, score, xp, samples, peakAt, xpToPeak, held, leaveAt, tier, val, bySkill });
 	// New playlist: the one built, whatever your queue gives (the summary shows which is better)

@@ -260,7 +260,7 @@ export const TEXT = {
 		peakNow: 'In Peak now',
 		peakNever: 'Not in the look-ahead',
 		xpOnTheWay: 'XP on the way',
-		steps: ['Read', 'Score now', 'Rank maps', 'Coolers', 'Build', 'Repeats', 'Order', 'Check exact'],
+		steps: ['Read', 'Score now', 'Rank maps', 'Coolers', 'Build', 'Repeats', 'Order', 'Re-simulate finalists'],
 		stepOf: (n: number, of: number, name: string) => `Step ${n} of ${of} · ${name}`,
 		inLookAhead: (h: number) => `In ${h} h`,
 		yours: 'Your queue',
