@@ -15,7 +15,7 @@
 // the last step asks the simulator for every play.
 
 import { SKILLS, historyMaps, libraryMaps, num } from './game.js';
-import { forecast, knownMaps, ownerOf, saveCache, sharedPlaysFor } from './forecast.js';
+import { forecast, knownMaps, officialLibraryFor, ownerOf, saveCache, sharedPlaysFor } from './forecast.js';
 import { gainsOf, prepareScan } from './scan.js';
 import { BAR_ZONES, stageOf } from './rules/fatigue.js';
 
@@ -174,8 +174,9 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	const now = Object.fromEntries(SKILLS.map((s) => [s, { level: Math.floor(num(row[s])), xp: num(row[`${s}XP`]), lifetime_xp: num(row[`${s}LifetimeXp`]),
 		prestige: num(row[`${s}Prestige`]), upgrades: num(row[`${s}Upgrades`]), overdrive: num(row[`${s}Overdrive`]) }]));
 	const peersFor = (ids, playsOf) => sharedPlaysFor(now, num(row.generation) || 1, ctx.mods, prep.startMinutes, ids, [num(ctx.rate) || 1], playsOf);
+	const officialFor = (ids, playsOf) => officialLibraryFor(now, num(row.generation) || 1, ctx.mods, prep.startMinutes, ids, [num(ctx.rate) || 1], playsOf);
 	for (const g of mode === 'dead' ? [] : goals.length ? goals : ['all']) {
-		const got = await libraryMaps(row, skip, { goal: g, rate: num(ctx.rate) || 1, mods: ctx.mods, limit: Math.max(3, Math.ceil(LIBRARY_MAPS / Math.max(1, goals.length))), known, peersFor }).catch(() => []);
+		const got = await libraryMaps(row, skip, { goal: g, rate: num(ctx.rate) || 1, mods: ctx.mods, limit: Math.max(3, Math.ceil(LIBRARY_MAPS / Math.max(1, goals.length))), known, peersFor, officialFor }).catch(() => []);
 		for (const e of got) if (!library.some((x) => x.beatmapId === e.beatmapId)) { library.push(e); skip.push(e.beatmapId); }
 	}
 	const pool = [

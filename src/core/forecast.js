@@ -324,6 +324,14 @@ export const officialPlaysFor = async (skills, generation, mods, minutes, mapIds
   }
   return out;
 };
+/** For the library: the official sim's stored plays for `ids` at the character's levels, by map@rate, with the
+ *  fatigue at `minutes` put back in (as officialAnswer does). Every map it has, not just the best-guessed ones. */
+export const officialLibraryFor = async (skills, generation, mods, minutes, ids, rates, playsOf) => {
+  const got = await officialPlaysFor(skills, generation, mods, minutes, new Set(ids.map(Number)), rates, playsOf);
+  const tired = fatigueXp(fatigueLevel(minutes));
+  for (const [k, v] of got) got.set(k, { ...v, xp: Object.fromEntries(Object.entries(v.xp).map(([sk, x]) => [sk, x * (PHYSICAL.includes(sk) ? tired : 1)])) });
+  return got;
+};
 let officialIndex = null;
 const officialValues = new Map();
 export const officialStats = { keys: 0, versions: [], hits: 0, misses: 0, error: '' };

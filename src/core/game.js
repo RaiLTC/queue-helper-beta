@@ -192,10 +192,10 @@ export const catalogEntries = async () => {
     .map(id => ({ id, title: names[id] || `Map ${id}`, stars: num(catalogStars[id]), lengthSec: catalogLen[id] }));
 };
 /** The last library pick: maps considered, and how many were ruled out by their proven ceiling. */
-export const libraryStats = { considered: 0, provenOut: 0, bar: 0, broken: 0, peers: 0 };
+export const libraryStats = { considered: 0, provenOut: 0, bar: 0, broken: 0, peers: 0, official: 0 };
 /** How many of the best-guessed maps are looked up in the shared cache (one request holds up to 200). */
 const PEER_LOOKUP = 200;
-export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods = [], limit = 12, known = new Map(), peersFor = null } = {}) {
+export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods = [], limit = 12, known = new Map(), peersFor = null, officialFor = null } = {}) {
   const names = await mapNames();
   const skip = new Set(skipIds.map(Number));
   // the hardest map you've passed in the last 30 days, at about the rate you'd play these
@@ -246,15 +246,30 @@ export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods =
   const ratios = scored.filter(m => m.real > 0 && m.guess > 0).map(m => m.real / m.guess).sort((a, b) => a - b);
   const toReal = ratios.length ? ratios[Math.floor(ratios.length / 2)] : 1;
   for (const m of scored) m.score = (m.real ?? m.guess * toReal) * (1 - m.failShare);
+  // the official sim's own plays at your levels (kept on this PC): every map it has, however badly guessed. The guess
+  // can't see what some skills need (Stamina pays only when one column outruns you: jacks), so this finds those maps
+  const perMinOf = (m, xp) => goalXp(xp) / Math.max(0.1, catalogLen[m.id] / rate / 60);
+  if (officialFor) {
+    const ask = scored.filter((m) => m.real === undefined);
+    let found = new Map();
+    try { found = await officialFor(ask.map((m) => m.id), timesPlayed); } catch (_) {}
+    for (const m of ask) {
+      const p = found.get(`${m.id}@${rate}`);
+      if (!p || !p.passed) continue;
+      m.peer = perMinOf(m, p.xp);
+      m.score = m.peer * (1 - m.failShare);
+    }
+    libraryStats.official = ask.filter((m) => m.peer !== undefined).length;
+  }
   // other players at your exact levels: the shared cache's real XP for the best-guessed maps you have no answer for
   if (peersFor) {
-    const ask = scored.filter((m) => m.real === undefined).sort((a, b) => b.score - a.score).slice(0, PEER_LOOKUP);
+    const ask = scored.filter((m) => m.real === undefined && m.peer === undefined).sort((a, b) => b.score - a.score).slice(0, PEER_LOOKUP);
     let peers = new Map();
     try { peers = await peersFor(ask.map((m) => m.id), timesPlayed); } catch (_) {}
     for (const m of ask) {
       const p = peers.get(`${m.id}@${rate}`);
       if (!p) continue;
-      m.peer = goalXp(p.xp) / Math.max(0.1, catalogLen[m.id] / rate / 60);
+      m.peer = perMinOf(m, p.xp);
       m.score = m.peer * (1 - m.failShare);
     }
     libraryStats.peers = ask.filter((m) => m.peer !== undefined).length;
