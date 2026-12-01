@@ -184,7 +184,7 @@ export class QueueHelper extends ReactAddon {
 			const { settings, lookAhead, characterId, playlistId } = store.get();
 			const result = await untilStopped(runSuggest({
 				api: this.game.api, hours: lookAhead, runs: settings.runsPerPlay, characterId, playlistId,
-				goals: Array.isArray(settings.suggestGoals) ? settings.suggestGoals : [], mode: settings.suggestMode ?? 'best', sub: subOf(settings), signal: controller.signal,
+				goals: Array.isArray(settings.suggestGoals) ? settings.suggestGoals : [], mode: settings.suggestMode ?? 'best', sub: subOf(settings), knee: settings.suggestDiminish === false ? 0 : settings.suggestKnee ?? 2, signal: controller.signal,
 				onStep: ({ step, frac, text }) => { if (this.suggesting === controller) store.set({ suggest: { status: 'running', step, frac, text } }); },
 			}), controller.signal);
 			store.set({ suggest: { status: 'done', result, at: Date.now() } });

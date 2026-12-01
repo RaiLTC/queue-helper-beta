@@ -41,7 +41,7 @@ export const Row = ({ label, description, sub, deeper, disabled, children }: { l
 
 /** A number typed in, with its unit after it (px): saved as it's typed when it's within limits, put back in them when
  *  the field is left. `onFocus` / `onBlur` let a page show what the number does while it's being edited. */
-export const NumberField = ({ label, value, min, max, unit, onChange, onFocus, onBlur }: { label: string, value: number, min: number, max: number, unit: string, onChange: (v: number) => void, onFocus?: () => void, onBlur?: () => void }) => {
+export const NumberField = ({ label, value, min, max, unit, decimal = false, onChange, onFocus, onBlur }: { label: string, value: number, min: number, max: number, unit: string, decimal?: boolean, onChange: (v: number) => void, onFocus?: () => void, onBlur?: () => void }) => {
 	const [text, setText] = useState(String(value));
 	useEffect(() => setText(String(value)), [value]);
 	// the game takes focus while you type and hands it back (as 7K's fields know): so the number is selected only when
@@ -59,8 +59,8 @@ export const NumberField = ({ label, value, min, max, unit, onChange, onFocus, o
 	};
 	return (
 		<label className="field number-field">
-			<input inputMode="numeric" aria-label={label} value={text} maxLength={4}
-				onChange={(e) => { const t = e.currentTarget.value.replace(/[^0-9]/g, ''); setText(t); const n = Number(t); if (t && n >= min && n <= max) onChange(n); }}
+			<input inputMode={decimal ? 'decimal' : 'numeric'} aria-label={label} value={text} maxLength={4}
+				onChange={(e) => { const t = e.currentTarget.value.replace(decimal ? /[^0-9.]/g : /[^0-9]/g, ''); setText(t); const n = Number(t); if (t && n >= min && n <= max) onChange(n); }}
 				onPointerDown={(e) => { const root = e.currentTarget.getRootNode() as Document | ShadowRoot; selectOnUp.current = root.activeElement !== e.currentTarget; }}
 				onMouseUp={(e) => { if (!selectOnUp.current) return; selectOnUp.current = false; e.preventDefault(); e.currentTarget.select(); }}
 				onFocus={() => { window.clearTimeout(left.current); onFocus?.(); }}

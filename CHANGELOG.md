@@ -7,6 +7,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 ### Added
 
 - Suggest: New playlist builds a playlist from scratch for the skills you pick
+- Suggest: Balance (diminishing returns) keeps one skill from taking over when two or more are picked; hover it for how it works
 - Settings: a hidden Debug section (click the version 5 times) can keep every simulation and export your data to a file
 
 ### Changed

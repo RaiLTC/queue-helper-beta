@@ -54,6 +54,9 @@ export type Settings = {
 	suggestDead: 'xp' | 'steady' | 'within',
 	suggestNew: 'steady' | 'within' | 'xp',
 	/** Debug: shown in Settings (unlocked by clicking the version 5 times), and keeping every simulation. */
+	/** Suggest, two or more skills: a skill's growth counts in full up to suggestKnee × your queue's, a tenth past it. */
+	suggestDiminish: boolean,
+	suggestKnee: number,
 	debug: boolean,
 	keepSims: boolean,
 	/** The playlist last picked for each other character, by character id. */
@@ -108,6 +111,8 @@ export const DEFAULTS: Settings = {
 	suggestHeat: 'max',
 	suggestDead: 'xp',
 	suggestNew: 'steady',
+	suggestDiminish: true,
+	suggestKnee: 2,
 	debug: false,
 	keepSims: false,
 	playlistFor: {},
@@ -131,6 +136,7 @@ export const LIMITS = {
 	fadeOpacity: [10, 90],
 	fadePadding: [0, 200],
 	soundVolume: [0, 100],
+	suggestKnee: [1.1, 20],
 } as const;
 
 export const settingsStore = createSettings<Settings>('queue-helper', DEFAULTS);

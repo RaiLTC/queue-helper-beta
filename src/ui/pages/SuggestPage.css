@@ -76,3 +76,9 @@
 .sg-bd-skill { display: inline-flex; align-items: center; gap: 8px; }
 .sg-bd .good { color: #5dcaa5; }
 .sg-bd .warn { color: var(--pushing); }
+
+/* Balance (two or more skills): diminishing returns, on/off and past how many × your queue */
+.sg-balance { display: flex; align-items: center; gap: 8px; flex-basis: 100%; }
+.sg-balance > .muted { margin-right: 4px; }
+.sg-balance.off, .sg-balance-knee.off { opacity: 0.4; transition: opacity var(--dur-2) var(--ease-out); }
+.sg-balance-knee.off { pointer-events: none; }
