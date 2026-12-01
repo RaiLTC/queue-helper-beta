@@ -4,7 +4,7 @@
 // plays it back: the real data, without the game.
 
 import { API_URL, fetchT, gameRows, num, readQueue } from './game.js';
-import { loadCache, officialNear } from './forecast.js';
+import { initCache, loadCache, officialNear } from './forecast.js';
 
 /** Whether answers are being kept (Settings → Debug → Keep every simulation). */
 export const debugState = { on: false };
@@ -51,6 +51,8 @@ const rows = async (sql, params = []) => { try { return (await gameRows(sql, par
 export async function exportDebug(gameApi) {
 	await load();
 	await write();
+	// the stored answers live in IndexedDB, read at the first scan: read them now if no scan has
+	await initCache();
 	const me = await gameApi.me({ ruleset: 'mania4k' }).catch(() => null);
 	const id = num(me && me.character_id);
 	const tables = {
@@ -71,7 +73,8 @@ export async function exportDebug(gameApi) {
 	// the game's own settings the add-on reads (speed, mods, the delay between plays)
 	const game = Object.fromEntries(['rate', 'mods', 'autopilotDelay'].map((k) => [k, localStorage.getItem(k)]));
 	const data = { kind: 'queue-helper-debug', version: 1, at: Date.now(), me, game, queue: readQueue(), tables, schema, catalog, api, sims, cache: [...loadCache().entries()], official };
-	const text = JSON.stringify(data);
+	// indented, so it can be read as well
+	const text = JSON.stringify(data, null, 2);
 	const name = `queue-helper-debug-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`;
 	const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
 	const a = document.createElement('a');

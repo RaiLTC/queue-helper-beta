@@ -17,6 +17,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Suggest: Steady playlists could still slowly drift out of your zone
+- Suggest: the progress bar could jump backwards during Repeats
 
 ## [1.1.0] - 2026-11-30
 

@@ -77,7 +77,14 @@ const ZONE_EDGES = { cold: [0, BAR_ZONES[0] / 2], warming: [BAR_ZONES[0] / 2, BA
  * @returns {Promise<Suggestion>}
  */
 export async function runSuggest({ api, hours, runs, characterId = 0, playlistId = 0, goals, mode = 'best', sub = mode === 'best' ? 'steady' : 'max', signal, onStep }) {
-	const at = (step, frac = 0, text) => onStep({ step, frac, text });
+	// within a step the bar only moves forward: some steps run several rounds (Repeats: each start, the fixes), each
+	// counting from 0
+	let atStep = -1, atFrac = 0;
+	const at = (step, frac = 0, text) => {
+		if (step !== atStep) { atStep = step; atFrac = 0; }
+		atFrac = Math.max(atFrac, frac);
+		onStep({ step, frac: atFrac, text });
+	};
 	const stop = () => { if (signal.aborted) throw new DOMException('stopped', 'AbortError'); };
 
 	// 1. read: the character, its strain, the queue, the simulator's settings
