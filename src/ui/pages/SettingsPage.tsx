@@ -5,7 +5,7 @@ import { type AccentId, DEFAULTS, LIMITS, type Settings } from '../../settings.j
 import { TEXT } from '../../text.js';
 import { NumberField, Row, Segmented, Slider, Stepper, Switch } from '../components/controls.js';
 import { Icon } from '../components/Icon.js';
-import { clearKept, keptCount } from '../../core/debug.js';
+import { EXPORTS, clearKept, keptCount } from '../../core/debug.js';
 import { type Store, useStore } from '../store.js';
 import { OSU_PINK } from '../theme.js';
 import { colorOf } from '../zones.js';
@@ -45,20 +45,27 @@ const Folder = ({ label, description, on = true, onChange, children }: { label: 
 };
 
 /** Debug (unlocked by clicking the version 5 times): keeping simulations, and exporting the data for the preview. */
-const Debug = ({ s, onChange, onExport }: { s: Settings, onChange: (patch: Partial<Settings>) => void, onExport: () => Promise<{ name: string, bytes: number }> }) => {
+const Debug = ({ s, onChange, onExport }: { s: Settings, onChange: (patch: Partial<Settings>) => void, onExport: (part: string) => Promise<{ name: string, bytes: number }> }) => {
 	const [kept, setKept] = useState<number | null>(null);
-	const [status, setStatus] = useState('');
+	// each export's line: what it holds, or how its last export went
+	const [status, setStatus] = useState<Record<string, string>>({});
 	useEffect(() => { void keptCount().then(setKept); }, [s.keepSims, status]);
-	const run = async () => {
-		setStatus(T.exporting);
-		try { const r = await onExport(); setStatus(T.exported(r.name, (r.bytes / 1e6).toFixed(1))); } catch { setStatus(T.exportFailed); }
+	const run = async (part: string) => {
+		setStatus((st) => ({ ...st, [part]: T.exporting }));
+		let line: string;
+		try { const r = await onExport(part); line = T.exported(r.name, (r.bytes / 1e6).toFixed(1)); } catch { line = T.exportFailed; }
+		setStatus((st) => ({ ...st, [part]: line }));
 	};
 	return (
 		<>
 			<p className="group">{T.debug}</p>
 			<div className="card list">
 				<Row label={T.keepSims} description={kept === null ? T.keepSimsHelp : `${T.keepSimsHelp} · ${T.kept(kept)}`}><Switch label={T.keepSims} on={s.keepSims} onChange={(v) => onChange({ keepSims: v })} /></Row>
-				<Row label={T.exportData} description={status || T.exportHelp}><button type="button" className="btn-outline" disabled={status === T.exporting} onClick={() => void run()}>{T.exportButton}</button></Row>
+				{(EXPORTS as (keyof typeof T.exports)[]).map((part) => (
+					<Row key={part} label={T.exports[part].label} description={status[part] || T.exports[part].help}>
+						<button type="button" className="btn-outline" disabled={status[part] === T.exporting} onClick={() => void run(part)}>{T.exportButton}</button>
+					</Row>
+				))}
 				<Row label={T.clearKept}><button type="button" className="btn-outline" disabled={!kept} onClick={() => void clearKept().then(() => setKept(0))}>{T.clearButton}</button></Row>
 				<Row label={T.hideDebug}><button type="button" className="btn-outline" onClick={() => onChange({ debug: false })}>{T.hideButton}</button></Row>
 			</div>
@@ -66,7 +73,7 @@ const Debug = ({ s, onChange, onExport }: { s: Settings, onChange: (patch: Parti
 	);
 };
 
-export const SettingsPage = ({ store, onChange, onExport }: { store: Store, onChange: (patch: Partial<Settings>) => void, onExport: () => Promise<{ name: string, bytes: number }> }) => {
+export const SettingsPage = ({ store, onChange, onExport }: { store: Store, onChange: (patch: Partial<Settings>) => void, onExport: (part: string) => Promise<{ name: string, bytes: number }> }) => {
 	const s = useStore(store, (st) => st.settings);
 	const undo = useStore(store, (st) => st.undo);
 

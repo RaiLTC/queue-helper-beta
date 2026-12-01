@@ -333,7 +333,7 @@ export class QueueHelper extends ReactAddon {
 				onPlaylist={(id) => this.pickPlaylist(id)}
 				onView={(view) => this.setView(view)}
 				onSettings={(patch) => this.changeSettings(patch)}
-				onExport={() => exportDebug(this.game.api)}
+				onExport={(part) => exportDebug(this.game.api, part)}
 				seenBefore={() => this.seenBefore}
 			/>
 		);

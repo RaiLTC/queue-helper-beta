@@ -159,7 +159,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const peakText = (t: number) => (t <= 0 ? T.peakNow : Number.isFinite(t) ? durShort(t) : T.peakNever);
 	const gain = peakMode ? (Number.isFinite(base.peakAt) && base.peakAt > 0 ? 1 - best.peakAt / base.peakAt : 0) : base.score > 0 ? best.score / base.score - 1 : 0;
 	// a new playlist isn't a change of yours: its maps, as they are
-	const changes: Change[] = s.result.fresh ? best.entries.map((to) => ({ kind: 'new', to })) : changesOf(base.entries, best.entries);
+	const changes: Change[] = s.result.fresh ? best.entries.map((e) => ({ kind: 'same', from: e, to: e })) : changesOf(base.entries, best.entries);
 	const changed = changes.filter((c) => c.kind !== 'same' || c.from!.repeat !== c.to!.repeat).length;
 	const save = async () => {
 		try { await writePlaylist(s.result.row, name.trim() || T.defaultName, best.entries); setSaved(Date.now()); } catch { setSaved(-1); }
@@ -204,7 +204,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 			)}
 			{!same && (
 				<div className="card sg-queue">
-					<div className="card-head"><span className="card-title">{T.queue}</span><span className="muted">{T.fromYours} · {T.changes(changed)}</span></div>
+					<div className="card-head"><span className="card-title">{T.queue}</span><span className="muted">{s.result.fresh ? `${T.kinds.new} · ${T.maps(best.entries.length)}` : `${T.fromYours} · ${T.changes(changed)}`}</span></div>
 					<div className="sg-list">
 						{changes.map((c, i) => <ChangeRow key={i} store={store} c={c} place={i + 1} />)}
 					</div>

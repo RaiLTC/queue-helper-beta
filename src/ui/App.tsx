@@ -75,7 +75,7 @@ export type AppProps = {
 	onView: (view: View) => void,
 	onSettings: (patch: Partial<Settings>) => void,
 	/** Debug: saves the data file for the preview. */
-	onExport: () => Promise<{ name: string, bytes: number }>,
+	onExport: (part: string) => Promise<{ name: string, bytes: number }>,
 	/** The version the player had seen before opening What's new, for its New tags. */
 	seenBefore: () => string,
 };

@@ -47,41 +47,47 @@ const SKILLS11 = ['accuracy', 'speed', 'stamina', 'jackspeed', 'coordination', '
 /** Every row of `sql`, or none. */
 const rows = async (sql, params = []) => { try { return (await gameRows(sql, params)) || []; } catch (_) { return []; } };
 
-/** Saves everything as two .json files (to the Downloads folder): the data, and the kept simulations. Returns
- *  their names and size. */
-export async function exportDebug(gameApi) {
+/** What each export holds: General (the character, playlists, queue, map list, server answers, game settings), Plays
+ *  (the plays and their XP), Kept simulations, and Stored answers (the add-on's own and the official sim's). */
+export const EXPORTS = ['general', 'plays', 'sims', 'answers'];
+
+/** Saves one part as a .json file (to the Downloads folder): queue-helper-<part>-<time>.json. Returns its name and size. */
+export async function exportDebug(gameApi, part) {
 	await load();
 	await write();
-	// the stored answers live in IndexedDB, read at the first scan: read them now if no scan has
-	await initCache();
 	const me = await gameApi.me({ ruleset: 'mania4k' }).catch(() => null);
 	const id = num(me && me.character_id);
-	const tables = {
-		character: await rows('SELECT * FROM character'),
-		playlist: await rows('SELECT * FROM playlist'),
-		playlist_entry: await rows('SELECT * FROM playlist_entry'),
-		score: await rows('SELECT * FROM score WHERE characterId = ?', [id]),
-		score_xp: await rows('SELECT * FROM score_xp WHERE characterId = ?', [id]),
-		memory_fail: await rows('SELECT * FROM memory_fail WHERE characterId = ?', [id]),
+	const tablesOf = async (names) => {
+		const tables = {};
+		for (const [name, sql, params] of names) tables[name] = await rows(sql, params);
+		// each table's layout, so the preview builds the same tables
+		const schema = Object.fromEntries((await rows("SELECT name, sql FROM sqlite_master WHERE type = 'table'")).filter((t) => t.name in tables).map((t) => [t.name, t.sql]));
+		return { tables, schema };
 	};
-	// each table's layout, so the preview builds the same tables
-	const schema = Object.fromEntries((await rows("SELECT name, sql FROM sqlite_master WHERE type = 'table'")).filter((t) => t.name in tables).map((t) => [t.name, t.sql]));
-	// the medals (the add-on asks at most every 10 minutes, so they may not have been kept)
-	try { const res = await fetchT(`${API_URL}/v1/characters/${id}/medals`); if (res.ok) api[`${API_URL}/v1/characters/${id}/medals`] = await res.json(); } catch (_) {}
-	let catalog = null;
-	try { const res = await fetchT(`${API_URL}/v1/beatmap/catalog`, {}, 30000); if (res.ok) catalog = await res.json(); } catch (_) {}
-	const row = tables.character.find((c) => num(c.id) === id);
-	const skills = row ? Object.fromEntries(SKILLS11.map((s) => [s, { level: Math.floor(num(row[s])), xp: num(row[`${s}XP`]), lifetime_xp: num(row[`${s}LifetimeXp`]), prestige: num(row[`${s}Prestige`]), upgrades: num(row[`${s}Upgrades`]) }])) : null;
-	const official = skills ? await officialNear(skills, num(row.generation) || 1).catch(() => []) : [];
-	// the game's own settings the add-on reads (speed, mods, the delay between plays)
-	const game = Object.fromEntries(['rate', 'mods', 'autopilotDelay'].map((k) => [k, localStorage.getItem(k)]));
+	const head = { kind: 'queue-helper-debug', part, version: 2, at: Date.now() };
+	let data;
+	if (part === 'general') {
+		// the medals (the add-on asks at most every 10 minutes, so they may not have been kept)
+		try { const res = await fetchT(`${API_URL}/v1/characters/${id}/medals`); if (res.ok) api[`${API_URL}/v1/characters/${id}/medals`] = await res.json(); } catch (_) {}
+		let catalog = null;
+		try { const res = await fetchT(`${API_URL}/v1/beatmap/catalog`, {}, 30000); if (res.ok) catalog = await res.json(); } catch (_) {}
+		// the game's own settings the add-on reads (speed, mods, the delay between plays)
+		const game = Object.fromEntries(['rate', 'mods', 'autopilotDelay'].map((k) => [k, localStorage.getItem(k)]));
+		data = { ...head, me, game, queue: readQueue(), ...await tablesOf([['character', 'SELECT * FROM character'], ['playlist', 'SELECT * FROM playlist'], ['playlist_entry', 'SELECT * FROM playlist_entry']]), catalog, api };
+	} else if (part === 'plays') {
+		data = { ...head, ...await tablesOf([['score', 'SELECT * FROM score WHERE characterId = ?', [id]], ['score_xp', 'SELECT * FROM score_xp WHERE characterId = ?', [id]], ['memory_fail', 'SELECT * FROM memory_fail WHERE characterId = ?', [id]]]) };
+	} else if (part === 'sims') {
+		data = { ...head, sims };
+	} else {
+		// the stored answers live in IndexedDB, read at the first scan: read them now if no scan has
+		await initCache();
+		const row = (await rows('SELECT * FROM character WHERE id = ?', [id]))[0];
+		const skills = row ? Object.fromEntries(SKILLS11.map((s) => [s, { level: Math.floor(num(row[s])), xp: num(row[`${s}XP`]), lifetime_xp: num(row[`${s}LifetimeXp`]), prestige: num(row[`${s}Prestige`]), upgrades: num(row[`${s}Upgrades`]) }])) : null;
+		const official = skills ? await officialNear(skills, num(row.generation) || 1).catch(() => []) : [];
+		data = { ...head, cache: [...loadCache().entries()], official };
+	}
 	const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
-	const data = { kind: 'queue-helper-debug', version: 1, at: Date.now(), me, game, queue: readQueue(), tables, schema, catalog, api, cache: [...loadCache().entries()], official };
-	// the kept simulations in a file of their own (queue-helper-sims-…), next to the data (queue-helper-debug-…)
-	const kept = { kind: 'queue-helper-sims', version: 1, at: Date.now(), sims };
-	const main = save(`queue-helper-debug-${stamp}.json`, data);
-	const simsFile = save(`queue-helper-sims-${stamp}.json`, kept);
-	return { name: `${main.name} + ${simsFile.name}`, bytes: main.bytes + simsFile.bytes, sims: sims.length };
+	return save(`queue-helper-${part}-${stamp}.json`, data);
 }
 
 /** Saves `data` as an indented .json file `name` (to the Downloads folder). */
