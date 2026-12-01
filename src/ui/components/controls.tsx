@@ -41,7 +41,7 @@ export const Row = ({ label, description, sub, deeper, disabled, children }: { l
 
 /** A number typed in, with its unit after it (px): saved as it's typed when it's within limits, put back in them when
  *  the field is left. `onFocus` / `onBlur` let a page show what the number does while it's being edited. */
-export const NumberField = ({ label, value, min, max, unit, decimal = false, onChange, onFocus, onBlur }: { label: string, value: number, min: number, max: number, unit: string, decimal?: boolean, onChange: (v: number) => void, onFocus?: () => void, onBlur?: () => void }) => {
+export const NumberField = ({ label, value, min, max, unit = '', before, decimal = false, onChange, onFocus, onBlur }: { label: string, value: number, min: number, max: number, unit?: string, before?: ReactNode, decimal?: boolean, onChange: (v: number) => void, onFocus?: () => void, onBlur?: () => void }) => {
 	const [text, setText] = useState(String(value));
 	useEffect(() => setText(String(value)), [value]);
 	// the game takes focus while you type and hands it back (as 7K's fields know): so the number is selected only when
@@ -59,6 +59,7 @@ export const NumberField = ({ label, value, min, max, unit, decimal = false, onC
 	};
 	return (
 		<label className="field number-field">
+			{before && <span className="field-unit">{before}</span>}
 			<input inputMode={decimal ? 'decimal' : 'numeric'} aria-label={label} value={text} maxLength={4}
 				onChange={(e) => { const t = e.currentTarget.value.replace(decimal ? /[^0-9.]/g : /[^0-9]/g, ''); setText(t); const n = Number(t); if (t && n >= min && n <= max) onChange(n); }}
 				onPointerDown={(e) => { const root = e.currentTarget.getRootNode() as Document | ShadowRoot; selectOnUp.current = root.activeElement !== e.currentTarget; }}
@@ -66,7 +67,7 @@ export const NumberField = ({ label, value, min, max, unit, decimal = false, onC
 				onFocus={() => { window.clearTimeout(left.current); onFocus?.(); }}
 				onBlur={(e) => { const input = e.currentTarget; window.clearTimeout(left.current); left.current = window.setTimeout(() => done(input), 150); }}
 				onKeyDown={(e) => { if (e.key === 'Enter') { const input = e.currentTarget; input.blur(); window.clearTimeout(left.current); done(input); } }} />
-			<span className="field-unit">{unit}</span>
+			{unit && <span className="field-unit">{unit}</span>}
 		</label>
 	);
 };

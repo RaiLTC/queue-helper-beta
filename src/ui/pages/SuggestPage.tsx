@@ -11,7 +11,7 @@ import { LIMITS, type Settings, subOf } from '../../settings.js';
 import { TEXT } from '../../text.js';
 import { backdrop, useBackground } from '../background.js';
 import { NumberField, Segmented, Switch } from '../components/controls.js';
-import { Icon } from '../components/Icon.js';
+import { Icon, Times } from '../components/Icon.js';
 import { Gauge } from '../components/Gauge.js';
 import { StrainBar } from '../components/StrainBar.js';
 import { StrainGraph } from '../components/StrainGraph.js';
@@ -156,7 +156,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 				<Switch label={T.diminish} on={diminish} onChange={(v) => onSettings({ suggestDiminish: v })} />
 				<span>{T.diminish}</span>
 				<span className={diminish ? undefined : 'sg-balance-knee off'}>
-					<NumberField label={T.diminish} value={knee} min={LIMITS.suggestKnee[0]} max={LIMITS.suggestKnee[1]} unit={T.diminishUnit} decimal onChange={(v) => onSettings({ suggestKnee: v })} />
+					<NumberField label={T.diminish} value={knee} min={LIMITS.suggestKnee[0]} max={LIMITS.suggestKnee[1]} before={<Times />} decimal onChange={(v) => onSettings({ suggestKnee: v })} />
 				</span>
 			</div>
 			<button type="button" className="btn sg-find" disabled={running} onClick={onSuggest}>{s.status === 'done' ? T.again : T.find}</button>
