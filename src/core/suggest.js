@@ -33,8 +33,10 @@ const BUILD_MAPS = 4;
 /** Passes over the repeats (each map's best count changes the strain the others play at). */
 const REPEAT_PASSES = 3;
 /** Playlist leaving its zone: the best ranked maps tried in place of each map, or added; and how many passes. */
-const FIX_MAPS = 8;
+const FIX_MAPS = 25;
 const FIX_PASSES = 3;
+/** Still leaving it after those: the best heating and the best cooling maps tried (by paired XP), each this many. */
+const FIX_MOVERS = 15;
 /** Playlist and Deadweight's Steady ones: the share of your queue's XP a queue must keep to count as holding. */
 const KEEP_XP = 0.7;
 /** Steady checks the strain this much further than the look-ahead (1.25: a quarter further). */
@@ -257,14 +259,13 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 
 	// Playlist, still leaving its zone (or drifting, Steady): each map swapped for each of the best ranked maps, and each
 	// of those added, keeping what holds it better; then the repeats again. New playlist always: it grows this way
-	if ((mode === 'best' && best.tier < 0) || fresh) {
-		const pool = ranked.slice(0, FIX_MAPS).map((x) => x.entry);
+	const fix = async (pool, label) => {
 		for (let pass = 0; pass < FIX_PASSES && (best.tier < 0 || fresh); pass++) {
 			let gained = false;
 			const n = best.entries.length;
 			for (let i = 0; i <= n; i++) {
 				for (const [k, c] of pool.entries()) {
-					at(5, (i * pool.length + k) / ((n + 1) * pool.length), `fix · ${c.title}`);
+					at(5, (i * pool.length + k) / ((n + 1) * pool.length), `${label} · ${c.title}`);
 					// i < n: map i swapped for c (its repeats kept); i === n: c added at the end
 					const entries = i < n ? best.entries.map((e, j) => (j === i ? { ...c, repeat: e.repeat } : e)) : [...best.entries, { ...c, repeat: 1 }];
 					const t = await evaluate(entries);
@@ -272,7 +273,16 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 				}
 			}
 			if (!gained) break;
-			best = await improve(best, 'fix');
+			best = await improve(best, label);
+		}
+	};
+	if ((mode === 'best' && best.tier < 0) || fresh) {
+		const top = ranked.slice(0, FIX_MAPS);
+		await fix(top.map((x) => x.entry), 'fix');
+		// still leaving it: the best maps that heat and that cool, as a last resort (they give less XP a second)
+		if (holds && best.tier < 0) {
+			const mover = (dir) => ranked.filter((x) => !top.includes(x) && (dir > 0 ? x.heat > 0.05 : x.heat < -0.05)).slice(0, FIX_MOVERS);
+			await fix([...mover(1), ...mover(-1)].map((x) => x.entry), 'balance');
 		}
 	}
 

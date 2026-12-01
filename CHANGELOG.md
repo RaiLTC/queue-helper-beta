@@ -13,6 +13,10 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Suggest finds better new maps for your goal, using the XP players at your level really got (Accuracy most of all)
 - Suggest finds maps for Stamina, using the maps the official sim already played at your levels
 
+### Fixed
+
+- Suggest: Steady playlists could still slowly drift out of your zone
+
 ## [1.1.0] - 2026-11-30
 
 ### Added
