@@ -2,6 +2,12 @@
 
 All notable changes to Queue Helper. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.2] - 2026-12-01
+
+### Fixed
+
+- Queue Forecast and Suggest: a map you'd fail added strain and XP; now it adds neither, as in the game
+
 ## [1.2.1] - 2026-12-01
 
 ### Added

@@ -846,7 +846,8 @@ export async function forecast(queue, ctx, onProgress, token) {
   // medals from the server; when it can't be reached, each skill's bonus as learned from the real plays
   const medals = reuse && reuse.medals ? reuse.medals : await medalsOf(row);
   const bonusOf = (sk) => (medals.ok ? medals.multiplier : calib.factors[sk] > 0 ? calib.factors[sk] : 1) * genetics[sk].total;
-  const gainOf = (answer, sk, block) => num(answer.xp && answer.xp[sk]) * (MINDBLOCK.has(sk) ? block : 1) * bonusOf(sk);
+  // a failed play earns nothing (the server stores a fail before any XP, play.ts)
+  const gainOf = (answer, sk, block) => (answer.passed === false ? 0 : num(answer.xp && answer.xp[sk]) * (MINDBLOCK.has(sk) ? block : 1) * bonusOf(sk));
   // mindblock's count: the last 50 plays within a day, then the forecast's own plays
   const nowMs = Date.now();
   // a copy each time: the forecast adds its own plays to it as it goes
@@ -893,9 +894,11 @@ export async function forecast(queue, ctx, onProgress, token) {
     const strained = num(answer.strained_minutes);
     const start = t;
     t += durationSec;
-    // a failed play still tires the character for the map's full length
-    fatigue = afterPlay(fatigue, fullSec / 60, strained, t * 1000, genes, gear);
-    const bar = barOf(fatigue.minutes, knots);
+    // a failed play adds no strain (the server stores a fail before it adds any, play.ts): the character only rests
+    // over it, which the next play's rest counts (from the last play that counted)
+    if (passed) fatigue = afterPlay(fatigue, fullSec / 60, strained, t * 1000, genes, gear);
+    const nowMinutes = passed ? fatigue.minutes : restedFatigue(fatigue, t * 1000, genes, gear);
+    const bar = barOf(nowMinutes, knots);
     playsOf[entry.beatmapId] = (playsOf[entry.beatmapId] || 0) + (passed ? 1 : num(answer.fail_progress) || 0.5);
     const ups = [];
     for (const sk of SKILLS) {
@@ -907,10 +910,11 @@ export async function forecast(queue, ctx, onProgress, token) {
     }
     skills = skillsOf();
     if (ups.length) owner = ownerNow();
-    recent.push({ at: nowMs + start * 1000, id: entry.beatmapId });
+    // mindblock counts scores, and a fail keeps none (only its Memory progress, playsOf above)
+    if (passed) recent.push({ at: nowMs + start * 1000, id: entry.beatmapId });
     if (recent.length > RECENT_LIMIT * 2) recent.splice(0, recent.length - RECENT_LIMIT);
-    plays.push({ entry: at, start, end: t, before, tries, fresh, approx: !!approx, ups, recentPlays, block, simStrain: bucket, simTries: playsKey, failAt: passed ? undefined : num(answer.fail_progress), ans: answer, xp: answer.xp || {}, strained, lengthMin: fullSec / 60, minutes: fatigue.minutes, bar, trend: warmupTrend(fullSec / 60, strained), passed });
-    samples.push({ t, minutes: fatigue.minutes, bar });
+    plays.push({ entry: at, start, end: t, before, tries, fresh, approx: !!approx, ups, recentPlays, block, simStrain: bucket, simTries: playsKey, failAt: passed ? undefined : num(answer.fail_progress), ans: answer, xp: passed ? answer.xp || {} : {}, strained: passed ? strained : 0, lengthMin: fullSec / 60, minutes: nowMinutes, bar, trend: passed ? warmupTrend(fullSec / 60, strained) : warmupTrend(fullSec / 60, 0), passed });
+    samples.push({ t, minutes: nowMinutes, bar });
     onProgress({ ...progress(), t, endSec });
     t += delaySec;
     if (!loopFrom && plays.length === first.length) {
