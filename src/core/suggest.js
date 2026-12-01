@@ -30,6 +30,8 @@ const MAX_REPEAT = 4;
 const LIBRARY_MAPS = 30;
 /** Playlists confirmed with exact answers at the end (the winner and the best from other starts). */
 const FINALISTS = 3;
+/** Balanced: a skill your queue hardly trains is measured against this share of its best map's XP over the look-ahead. */
+const NEW_SKILL_BAR = 0.01;
 /** Maps in a built queue besides its coolers. */
 const BUILD_MAPS = 4;
 /** Playlist and New playlist: the size of a playlist the price sweep fills (as the official sim's). */
@@ -108,9 +110,8 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	}
 	// Deadweight counts all XP: it weighs the queue's own maps, whatever the goal
 	const worth = (sk) => (mode === 'dead' || !goals.length || goals.includes(sk) ? 1 : 0);
-	// several skills picked: balanced. Each skill's XP counts as a share of its potential (the most XP a second any map
-	// gives it, set once the maps are ranked, as the official sim does), so a skill with small numbers isn't drowned out;
-	// the shares then combine as a geometric mean (evaluate)
+	// several skills picked: balanced. Each skill's XP counts as a share of your queue's in it (set once the maps are
+	// ranked), so a skill with small numbers isn't drowned out; the shares then combine as a geometric mean (evaluate)
 	const balanced = mode !== 'dead' && goals.length > 1;
 	/** @type {Record<string, number>} */
 	const weight = {};
@@ -171,9 +172,9 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		const leaveFromNow = end / 3600 + leaveH;
 		const drifting = sub === 'steady' && leaveFromNow < STEADY_HOURS ? Math.ceil((STEADY_HOURS - leaveFromNow) * 10) : 0;
 		// what the mode must have (more is better), then the XP it wants
-		// balanced: the geometric mean of the shares (each plus one second's worth), so no picked skill is traded away for
+		// balanced: the geometric mean of the shares (each plus a hundredth), so no picked skill is traded away for
 		// another: a skill left behind pulls the whole down, where a sum would let one skill's gain pay for another's loss
-		let tier = 0, val = balanced ? Math.exp(goals.reduce((t, sk) => t + Math.log((shares[sk] ?? 0) + 1), 0) / goals.length) : score;
+		let tier = 0, val = balanced ? Math.exp(goals.reduce((t, sk) => t + Math.log((shares[sk] ?? 0) + 0.01), 0) / goals.length) : score;
 		// holding the zone comes first, but never by giving up most of the XP: a queue under KEEP_XP of yours ranks
 		// below any that keeps it (so Steady fixes a queue by adding maps, not by dropping them all)
 		// Playlist, balanced: no picked skill may fall below your queue's (it improves your queue, not trades it away)
@@ -237,9 +238,17 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		probes.push({ entry: { ...e, repeat: 1 }, rate: goalXp / Math.max(1, sec), perSec, sec, heat: ((num(p.minutes) - num(p.before)) / Math.max(1, sec)) * 60, paired: 0, role: 'steady', from });
 	}
 	stop();
-	// balanced: each skill's potential, its best XP a second among the maps; then every rate and your queue in shares
+	// balanced: each skill's bar (your queue's XP in it); then every rate and your queue in shares
 	if (balanced) {
-		for (const sk of goals) { const top = Math.max(0, ...probes.map((x) => x.perSec[sk] ?? 0)); weight[sk] = top > 0 ? 1 / top : 0; }
+		// against your queue's XP in it, so your queue is 1 in every skill and a playlist's mean is how much they grow
+		// together; a skill your queue hardly trains, against a hundredth of its best map's (else any of it would be
+		// worth everything). The best map alone sets too high a bar: a Stamina map that heats too much to use made any
+		// playlist's Stamina look like nothing, and trading it all away cheap
+		for (const sk of goals) {
+			const top = Math.max(0, ...probes.map((x) => x.perSec[sk] ?? 0));
+			const bar = Math.max(base.bySkill[sk] ?? 0, top * hours * 3600 * NEW_SKILL_BAR);
+			weight[sk] = bar > 0 ? 1 / bar : 0;
+		}
 		for (const x of probes) x.rate = goals.reduce((t, sk) => t + (x.perSec[sk] ?? 0) * weight[sk], 0);
 		base = await evaluate(queue.entries);
 		floor = fresh ? 0 : base.val * KEEP_XP;
