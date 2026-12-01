@@ -74,11 +74,13 @@ export type AppProps = {
 	onJam: (count: number) => void,
 	onView: (view: View) => void,
 	onSettings: (patch: Partial<Settings>) => void,
+	/** Debug: saves the data file for the preview. */
+	onExport: () => Promise<{ name: string, bytes: number }>,
 	/** The version the player had seen before opening What's new, for its New tags. */
 	seenBefore: () => string,
 };
 
-export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onPlaylist, onSuggest, onJam, onView, onSettings, seenBefore }: AppProps) => {
+export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onPlaylist, onSuggest, onJam, onView, onSettings, onExport, seenBefore }: AppProps) => {
 	const open = useStore(store, (s) => s.open);
 	const view = useStore(store, (s) => s.view);
 	const settings = useStore(store, (s) => s.settings);
@@ -201,13 +203,13 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onPl
 		{closing === 'blackhole' && <span className="hole-glow" aria-hidden="true" />}
 		<div ref={win} className={classes} style={style} hidden={!shown} role="dialog" aria-label={TEXT.name} onPointerDown={drag} onPointerEnter={inside} onPointerMove={inside} onClickCapture={sound}
 			onPointerLeave={() => { if (store.get().fade === 'entered') store.set({ fade: 'armed' }); }}>
-			<Header store={store} version={version} view={view} unread={unread} onView={onView} onClose={onClose} onCharacter={onCharacter} onPlaylist={onPlaylist} />
+			<Header store={store} version={version} view={view} unread={unread} onView={onView} onClose={onClose} onCharacter={onCharacter} onPlaylist={onPlaylist} onUnlock={() => { onSettings({ debug: true }); onView('settings'); }} />
 			<div className={solo ? 'body solo' : 'body'}>
 				{!solo && <Rail tab={view} onTab={(t) => onView(t)} />}
 				<main className="content">
 					{/* keyed by the view and the scan: a new page, or a new forecast, comes in card by card */}
 					{solo ? <ScanBar store={store} onScan={onScan} onStop={onStop} />
-						: view === 'settings' ? <div className="view" key="settings"><Boundary><SettingsPage store={store} onChange={onSettings} /></Boundary></div>
+						: view === 'settings' ? <div className="view" key="settings"><Boundary><SettingsPage store={store} onChange={onSettings} onExport={onExport} /></Boundary></div>
 						: view === 'whatsnew' ? <div className="view" key="whatsnew"><Boundary><WhatsNew seenBefore={seenBefore()} /></Boundary></div>
 							: (
 								<>

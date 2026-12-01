@@ -13,6 +13,7 @@ import { LIMITS, type Settings, settingsStore, subOf } from './settings.js';
 import { TEXT } from './text.js';
 import { releaseBackgrounds } from './core/backgrounds.js';
 import { flushCache } from './core/forecast.js';
+import { exportDebug, flushDebug, setDebug } from './core/debug.js';
 import { runSuggest } from './core/suggest.js';
 import { playlistsOf } from './core/game.js';
 import { runJam } from './core/jam.js';
@@ -49,6 +50,7 @@ const untilStopped = <T,>(work: Promise<T>, signal: AbortSignal): Promise<T> => 
 export class QueueHelper extends ReactAddon {
 	private readonly store = (() => {
 		const settings = loadSettings();
+		setDebug(settings.debug && settings.keepSims);
 		return createStore({
 			open: false, suggest: { status: 'idle' }, jam: { status: 'idle' }, characters: [], characterId: 0, playlists: [], playlistId: 0, view: 'overview', lookAhead: settings.lookAhead, scan: { status: 'idle' }, forecast: null, hoverT: null,
 			unsupported: null, strainNow: null, settings, undo: null, passThrough: null, chatHole: '', fade: 'armed', near: true, padPreview: false,
@@ -106,6 +108,7 @@ export class QueueHelper extends ReactAddon {
 		this.detach?.();
 		releaseBackgrounds();
 		flushCache();
+		flushDebug();
 		await super.onUnmount();
 	}
 
@@ -273,6 +276,7 @@ export class QueueHelper extends ReactAddon {
 		const { settings, lookAhead } = this.store.get();
 		const next = { ...settings, ...patch };
 		settingsStore.save(next);
+		setDebug(next.debug && next.keepSims);
 		// a new default look-ahead also sets the scan bar's field
 		this.store.set({ settings: next, lookAhead: patch.lookAhead !== undefined ? next.lookAhead : lookAhead });
 	}
@@ -329,6 +333,7 @@ export class QueueHelper extends ReactAddon {
 				onPlaylist={(id) => this.pickPlaylist(id)}
 				onView={(view) => this.setView(view)}
 				onSettings={(patch) => this.changeSettings(patch)}
+				onExport={() => exportDebug(this.game.api)}
 				seenBefore={() => this.seenBefore}
 			/>
 		);

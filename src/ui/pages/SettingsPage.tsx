@@ -5,6 +5,7 @@ import { type AccentId, DEFAULTS, LIMITS, type Settings } from '../../settings.j
 import { TEXT } from '../../text.js';
 import { NumberField, Row, Segmented, Slider, Stepper, Switch } from '../components/controls.js';
 import { Icon } from '../components/Icon.js';
+import { clearKept, keptCount } from '../../core/debug.js';
 import { type Store, useStore } from '../store.js';
 import { OSU_PINK } from '../theme.js';
 import { colorOf } from '../zones.js';
@@ -43,7 +44,29 @@ const Folder = ({ label, description, on = true, onChange, children }: { label: 
 	);
 };
 
-export const SettingsPage = ({ store, onChange }: { store: Store, onChange: (patch: Partial<Settings>) => void }) => {
+/** Debug (unlocked by clicking the version 5 times): keeping simulations, and exporting the data for the preview. */
+const Debug = ({ s, onChange, onExport }: { s: Settings, onChange: (patch: Partial<Settings>) => void, onExport: () => Promise<{ name: string, bytes: number }> }) => {
+	const [kept, setKept] = useState<number | null>(null);
+	const [status, setStatus] = useState('');
+	useEffect(() => { void keptCount().then(setKept); }, [s.keepSims, status]);
+	const run = async () => {
+		setStatus(T.exporting);
+		try { const r = await onExport(); setStatus(T.exported(r.name, (r.bytes / 1e6).toFixed(1))); } catch { setStatus(T.exportFailed); }
+	};
+	return (
+		<>
+			<p className="group">{T.debug}</p>
+			<div className="card list">
+				<Row label={T.keepSims} description={kept === null ? T.keepSimsHelp : `${T.keepSimsHelp} · ${T.kept(kept)}`}><Switch label={T.keepSims} on={s.keepSims} onChange={(v) => onChange({ keepSims: v })} /></Row>
+				<Row label={T.exportData} description={status || T.exportHelp}><button type="button" className="btn-outline" disabled={status === T.exporting} onClick={() => void run()}>{T.exportButton}</button></Row>
+				<Row label={T.clearKept}><button type="button" className="btn-outline" disabled={!kept} onClick={() => void clearKept().then(() => setKept(0))}>{T.clearButton}</button></Row>
+				<Row label={T.hideDebug}><button type="button" className="btn-outline" onClick={() => onChange({ debug: false })}>{T.hideButton}</button></Row>
+			</div>
+		</>
+	);
+};
+
+export const SettingsPage = ({ store, onChange, onExport }: { store: Store, onChange: (patch: Partial<Settings>) => void, onExport: () => Promise<{ name: string, bytes: number }> }) => {
 	const s = useStore(store, (st) => st.settings);
 	const undo = useStore(store, (st) => st.undo);
 
@@ -125,6 +148,8 @@ export const SettingsPage = ({ store, onChange }: { store: Store, onChange: (pat
 				<Row label={T.passMods}><Switch label={T.passMods} on={s.passModsMenu} onChange={(v) => onChange({ passModsMenu: v })} /></Row>
 				<Row label={T.passMenus}><Switch label={T.passMenus} on={s.passGameMenus} onChange={(v) => onChange({ passGameMenus: v })} /></Row>
 			</div>
+
+			{s.debug && <Debug s={s} onChange={onChange} onExport={onExport} />}
 
 			<div className="card list">
 				<Row label={T.reset}><button type="button" className="btn-outline" onClick={reset}>{T.resetButton}</button></Row>

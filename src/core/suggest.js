@@ -27,9 +27,14 @@ const CURRENT_SHARE = 0.05;
 /** Repeats tried for each map: 0 (dropped) up to this. */
 const MAX_REPEAT = 4;
 /** Top performers taken from the whole map catalog (split between the goals). */
-const LIBRARY_MAPS = 10;
+const LIBRARY_MAPS = 30;
 /** Maps in a built queue besides its coolers. */
 const BUILD_MAPS = 4;
+/** Playlist and New playlist: the size of a playlist the price sweep fills (as the official sim's). */
+const SWEEP_SIZE = 8;
+/** The prices the sweep tries on a minute of drift, in seconds of the loop's XP: positive to bring cooling maps in,
+ *  negative heating ones (the official sim's, every other one). */
+const PRICES = [0, ...Array.from({ length: 25 }, (_, i) => 2 ** (i / 2 - 4)).flatMap((p) => [p, -p])];
 /** Passes over the repeats (each map's best count changes the strain the others play at). */
 const REPEAT_PASSES = 3;
 /** Playlist leaving its zone: the best ranked maps tried in place of each map, or added; and how many passes. */
@@ -50,7 +55,7 @@ const ZONE_EDGES = { cold: [0, BAR_ZONES[0] / 2], warming: [BAR_ZONES[0] / 2, BA
 
 /**
  * @typedef {{ beatmapId: number, title: string, lockedRate?: number, lockedMods?: string[], repeat: number, lengthSec?: number }} Entry
- * @typedef {{ entry: Entry, rate: number, heat: number, paired: number, role: 'heater' | 'steady' | 'cooler', from: 'queue' | 'history' | 'library' }} Ranked
+ * @typedef {{ entry: Entry, rate: number, heat: number, sec: number, paired: number, role: 'heater' | 'steady' | 'cooler', from: 'queue' | 'history' | 'library' }} Ranked
  * @typedef {{ entries: Entry[], score: number, xp: number, samples: any[], peakAt: number, xpToPeak: number, held: boolean, tier: number, val: number, bySkill: Record<string, number> }} Tried
  *   `score`: the goal's XP over the look-ahead; `peakAt`: seconds until the strain is in Peak (0: it is, Infinity: never
  *   in the look-ahead); `xpToPeak`: the goal's XP till then; `held`: Playlist kept the zone it started in. A queue beats
@@ -201,7 +206,7 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		const sec = num(p.lengthMin) * 60 + ctx.delaySec;
 		const gain = await gainsOf(one.r, { ...queue, entries: [e] });
 		const goalXp = SKILLS.reduce((t, sk) => t + gain(p, sk) * worth(sk), 0);
-		probes.push({ entry: { ...e, repeat: 1 }, rate: goalXp / Math.max(1, sec), heat: ((num(p.minutes) - num(p.before)) / Math.max(1, sec)) * 60, paired: 0, role: 'steady', from });
+		probes.push({ entry: { ...e, repeat: 1 }, rate: goalXp / Math.max(1, sec), sec, heat: ((num(p.minutes) - num(p.before)) / Math.max(1, sec)) * 60, paired: 0, role: 'steady', from });
 	}
 	stop();
 
@@ -230,6 +235,27 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	let built = [...picks].sort(heatFirst).map((x) => x.entry);
 	if (cooler && (mode === 'best' || fresh)) built = stage === 'pushing' || stage === 'fatigued' ? [cooler.entry, ...built] : [...built, cooler.entry];
 	const starts = mode === 'dead' ? [base] : fresh ? [await evaluate(built)] : [base, await evaluate(built)];
+	// Playlist and New playlist: the official sim's sweep. Each map's strain move gets a price; at each price the maps
+	// worth most for their time less it fill a playlist; the one that holds best, then earns most, is a start
+	if (mode === 'best' || fresh) {
+		const top = ranked.slice().sort((a, b) => b.rate - a.rate).slice(0, SWEEP_SIZE);
+		// what a second of the best maps earns: a map has to beat it for its time
+		const loop = top.reduce((t, x) => t + x.rate * x.sec, 0) / Math.max(1, top.reduce((t, x) => t + x.sec, 0));
+		const worthOf = (x, price) => x.rate * x.sec - loop * x.sec - price * loop * x.heat * x.sec;
+		const filled = new Set();
+		let sweep = null;
+		for (const [k, price] of (holds ? PRICES : [0]).entries()) {
+			at(4, k / PRICES.length, 'sweep');
+			const pick = ranked.slice().sort((a, b) => worthOf(b, price) - worthOf(a, price)).slice(0, SWEEP_SIZE);
+			const key = pick.map((x) => x.entry.beatmapId).sort().join(',');
+			if (filled.has(key)) continue;
+			filled.add(key);
+			// the hottest first, as the build does
+			const t = await evaluate(pick.sort(heatFirst).map((x) => x.entry));
+			if (!sweep || better(t, sweep)) sweep = t;
+		}
+		if (sweep) starts.push(sweep);
+	}
 	// Playlist: also the best maps that barely move the strain, with the cooler to catch any rise
 	const steadies = ranked.filter((x) => x.role === 'steady').sort((a, b) => b.rate - a.rate).slice(0, BUILD_MAPS).map((x) => x.entry);
 	if ((mode === 'best' || fresh) && steadies.length) starts.push(await evaluate(cooler ? [...steadies, cooler.entry] : steadies));

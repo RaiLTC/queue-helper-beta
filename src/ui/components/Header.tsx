@@ -5,7 +5,7 @@ import { Icon, type IconName } from './Icon.js';
 
 const T = TEXT.header;
 
-type Props = { store: Store, version: string, view: View, unread: boolean, onView: (view: View) => void, onClose: () => void, onCharacter: (id: number) => void, onPlaylist: (id: number) => void };
+type Props = { store: Store, version: string, view: View, unread: boolean, onView: (view: View) => void, onClose: () => void, onCharacter: (id: number) => void, onPlaylist: (id: number) => void, onUnlock: () => void };
 
 /** A header menu: open or shut, and shut by a click anywhere else. */
 const useMenu = () => {
@@ -86,10 +86,22 @@ const HeaderButton = ({ icon, label, on, dot, onClick }: { icon: IconName, label
 	</button>
 );
 
-export const Header = ({ store, version, view, unread, onView, onClose, onCharacter, onPlaylist }: Props) => (
+/** The version: clicked 5 times (each within 2 s of the last), it unlocks Debug in Settings. */
+const Version = ({ version, onUnlock }: { version: string, onUnlock: () => void }) => {
+	const clicks = useRef({ n: 0, at: 0 });
+	const click = () => {
+		const c = clicks.current, now = Date.now();
+		c.n = now - c.at < 2000 ? c.n + 1 : 1;
+		c.at = now;
+		if (c.n >= 5) { c.n = 0; onUnlock(); }
+	};
+	return <span className="muted" onClick={click}>v{version}</span>;
+};
+
+export const Header = ({ store, version, view, unread, onView, onClose, onCharacter, onPlaylist, onUnlock }: Props) => (
 	<header className="head">
 		<span className="title">{TEXT.name}</span>
-		<span className="muted">v{version}</span>
+		<Version version={version} onUnlock={onUnlock} />
 		<CharacterPicker store={store} onPick={onCharacter} />
 		<PlaylistPicker store={store} onPick={onPlaylist} />
 		<span className="muted head-keys">{TEXT.shortcut}</span>

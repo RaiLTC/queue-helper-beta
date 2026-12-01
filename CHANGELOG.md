@@ -7,11 +7,12 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 ### Added
 
 - Suggest: New playlist builds a playlist from scratch for the skills you pick
+- Settings: a hidden Debug section (click the version 5 times) can keep every simulation and export your data to a file
 
 ### Changed
 
-- Suggest finds better new maps for your goal, using the XP players at your level really got (Accuracy most of all)
-- Suggest finds maps for Stamina, using the maps the official sim already played at your levels
+- Suggest finds better new maps for every goal, using the XP the official sim and players at your level really got
+- Suggest builds playlists the way the official sim does, then drops weak maps and repeats good ones
 
 ### Fixed
 

@@ -53,6 +53,9 @@ export type Settings = {
 	suggestHeat: 'xp' | 'max',
 	suggestDead: 'xp' | 'steady' | 'within',
 	suggestNew: 'steady' | 'within' | 'xp',
+	/** Debug: shown in Settings (unlocked by clicking the version 5 times), and keeping every simulation. */
+	debug: boolean,
+	keepSims: boolean,
 	/** The playlist last picked for each other character, by character id. */
 	playlistFor: Record<string, number>,
 	/** Levels: follow the upgrade routes from Gemini's level up sim (when it's installed). */
@@ -105,6 +108,8 @@ export const DEFAULTS: Settings = {
 	suggestHeat: 'max',
 	suggestDead: 'xp',
 	suggestNew: 'steady',
+	debug: false,
+	keepSims: false,
 	playlistFor: {},
 	stageEffects: true,
 	stageParticles: true,

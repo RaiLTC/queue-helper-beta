@@ -2,6 +2,7 @@
 // The forecast: simulating the queue play by play, the cache, calibration and the local estimate.
 
 import { SETTINGS } from './settings.js';
+import { recordSim } from './debug.js';
 import { MINDBLOCK, RECENT_LIMIT, SKILLS, allowedRate, rateAllowed, simRequest, clearWaiting, fetchT, logPerf, setWaiting, withTimeout, gameRows, logProblem, medalsOf, memoryPlays, mindblockFactor, num, playsSince, recentPlaysOf, serverTries } from './game.js';
 import { LEAD_IN_MS, PHYSICAL, STRAIN_CAP, afterPlay, barKnots, barOf, fatigueLevel, fatigueXp, gainLevels, lerp, restedFatigue, warmup, warmupTrend, xpForLevel } from './rules/fatigue.js';
 import { DAY_MS, geneticsXpOf, recall } from './rules/genes.js';
@@ -331,6 +332,27 @@ export const officialLibraryFor = async (skills, generation, mods, minutes, ids,
   const tired = fatigueXp(fatigueLevel(minutes));
   for (const [k, v] of got) got.set(k, { ...v, xp: Object.fromEntries(Object.entries(v.xp).map(([sk, x]) => [sk, x * (PHYSICAL.includes(sk) ? tired : 1)])) });
   return got;
+};
+/** Debug export: the official sim's plays (recent ones) whose nine skills' play levels are within `tol` of the
+ *  character's rested ones, as stored: [key, record]. */
+export const officialNear = async (skills, generation, tol = 15) => {
+  const index = await loadOfficial();
+  if (!index.size || !index.db) return [];
+  const mine = officialLevels(skills, 0, true).split(',').map(Number);
+  const SJM = [GAME_SKILLS.indexOf('speedjam'), GAME_SKILLS.indexOf('memory')];
+  const want = [...index].filter((k) => {
+    const parts = k.split('|');
+    if (parts.length < 5 || parts[2] !== String(generation >= 2 ? 1 : 0)) return false;
+    return parts[1].split(',').every((v, i) => SJM.includes(i) || Math.abs(Number(v) - mine[i]) <= tol);
+  });
+  const out = [];
+  await new Promise((ok) => {
+    const st = index.db.transaction('plays', 'readonly').objectStore('plays');
+    let left = want.length;
+    if (!left) ok();
+    for (const k of want) { const q = st.get(k); q.onsuccess = () => { if (q.result && num(q.result.at) >= Date.now() - OFFICIAL_KEEP_MS) out.push([k, q.result]); if (!--left) ok(); }; q.onerror = () => { if (!--left) ok(); }; }
+  });
+  return out;
 };
 let officialIndex = null;
 const officialValues = new Map();
@@ -732,6 +754,7 @@ export async function forecast(queue, ctx, onProgress, token) {
               strain_minutes: bucket, map_plays: playsKey, skills: asSkills,
             })), 20000, 'a simulator call');
             const ms = performance.now() - t0;
+            recordSim({ beatmap_id: beatmapId, rate: r, mods: m, generation: num(row.generation) || 1, strain_minutes: bucket, map_plays: playsKey, skills: asSkills }, answer);
             simStats.ms += ms;
             simStats.slowest = Math.max(simStats.slowest, ms);
             break;
