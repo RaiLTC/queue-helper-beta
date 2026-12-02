@@ -41,12 +41,11 @@ const CharacterPicker = ({ store, onPick }: { store: Store, onPick: (id: number)
 			{open && (
 				<div className="char-menu" role="menu">
 					{characters.map((c) => (c.id === asking ? (
+						// the same row, its name faded behind Cancel and Switch
 						<div key={c.id} className="char-ask" role="group" aria-label={TEXT.header.switchAsk(name(c))}>
-							<span>{TEXT.header.switchAsk(name(c))}</span>
-							<div className="char-ask-buttons">
-								<button type="button" className="btn-outline" onClick={() => setAsking(0)}>{TEXT.header.switchCancel}</button>
-								<button type="button" className="btn" disabled={busy} title={busy ? TEXT.header.switchBusy : undefined} onClick={() => { setOpen(false); onPick(c.id); }}>{TEXT.header.switchButton}</button>
-							</div>
+							<span className="ellipsis char-ask-name">{name(c)}</span>
+							<button type="button" className="btn-outline" onClick={() => setAsking(0)}>{TEXT.header.switchCancel}</button>
+							<button type="button" className="btn" disabled={busy} title={busy ? TEXT.header.switchBusy : undefined} onClick={() => { setOpen(false); onPick(c.id); }}>{TEXT.header.switchButton}</button>
 						</div>
 					) : (
 						<button key={c.id} type="button" role="menuitemradio" aria-checked={c.id === shown.id} onClick={() => { if (c.id === shown.id) setOpen(false); else setAsking(c.id); }}>

@@ -36,13 +36,13 @@
 .char-menu button:hover { background: var(--hover); }
 .char-menu button[aria-checked='true'] { background: var(--soft); color: var(--ink); }
 .char-menu .muted { margin-left: auto; }
-/* a character picked in the menu: the question, with Cancel and Switch under it */
-.char-ask { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; background: var(--soft); border-radius: 6px; font-size: var(--fs-body); }
-.char-ask-buttons { display: flex; justify-content: flex-end; gap: 6px; }
-.char-menu .char-ask-buttons button { height: 28px; padding: 0 12px; justify-content: center; }
-.char-menu .char-ask-buttons .btn-outline { border: 1px solid #3a3b45; }
-.char-menu .char-ask-buttons .btn { color: var(--on); background: var(--a); }
-.char-menu .char-ask-buttons .btn:disabled { opacity: 0.4; }
+/* a character picked in the menu: its row stays, the name faded, with Cancel and Switch on it */
+.char-ask { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 6px; font-size: var(--fs-body); }
+.char-ask-name { flex: 1; min-width: 0; opacity: 0.4; }
+.char-menu .char-ask button { flex: none; height: 26px; padding: 0 10px; justify-content: center; font-size: var(--fs-small); }
+.char-menu .char-ask .btn-outline { border: 1px solid #3a3b45; }
+.char-menu .char-ask .btn { color: var(--on); background: var(--a); }
+.char-menu .char-ask .btn:disabled { opacity: 0.4; }
 .char-now { padding: 0 6px; border-radius: 999px; font-size: 10.5px; line-height: 16px; color: var(--ink); background: var(--soft); }
 
 /* the version: a button only so the header drag leaves it alone (5 clicks unlock Debug); it looks like text */
