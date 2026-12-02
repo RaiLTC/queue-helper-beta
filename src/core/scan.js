@@ -101,7 +101,8 @@ export async function runScan({ api, hours, runs, quick = false, characterId = 0
 	const endSec = hours * 3600;
 	let result;
 	try {
-		result = await forecast(queue, ctx, (p) => {
+		// a scan samples each map per strain zone past the warm-up (forecast.js ZONE_SAMPLES); Suggest and Jam don't
+		result = await forecast(queue, { ...ctx, zoneSamples: true }, (p) => {
 			if (p.t !== undefined) onProgress({ done: Math.min(1, p.t / endSec), text: 'simulating' });
 		}, signal);
 	} finally {

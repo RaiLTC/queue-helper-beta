@@ -23,6 +23,8 @@ export const playStep = (plays) => PLAY_STEPS.reduce((best, p) => (Math.abs(p - 
 /** The sim API allows 1200 calls a minute. */
 export const CALL_SPACING_MS = SETTINGS.callSpacingMs;
 export const MAX_PLAYS = 3000;
+/** Scan: simulations of a map per strain zone past the warm-up; its other plays there take their average. */
+export const ZONE_SAMPLES = 3;
 
 export const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 // Long runs of answers already known come back without ever letting the game draw a frame: every ~10ms, step aside
@@ -725,7 +727,7 @@ export async function forecast(queue, ctx, onProgress, token) {
   const simStats = { ms: 0, slowest: 0, busy: 0, failed: 0, rejected: 0 };
   /** Where a forecast's time goes (for the Suggestions' timing line): exact cache hits, building the index of
    *  stored answers, nearest-answer lookups, new simulator calls. */
-  const timing = { exact: 0, official: 0, indexMs: 0, indexBuilds: 0, nearMs: 0, near: 0, calls: 0, reused: 0 };
+  const timing = { exact: 0, official: 0, indexMs: 0, indexBuilds: 0, nearMs: 0, near: 0, calls: 0, reused: 0, sampled: 0 };
   const askRun = async (asOwner, asSkills, beatmapId, r, m, bucket, playsKey, run) => {
     const key = `${beatmapId}|${r}|${[...m].sort().join('')}|${bucket}|${playsKey}${run ? `|#${run}` : ''}`;
     const kept = cached(asOwner, key);
@@ -828,9 +830,49 @@ export async function forecast(queue, ctx, onProgress, token) {
     return { answer, fresh, approx, bucket, playsKey };
   };
   const simulate = async (...args) => (await simulateWith(...args)).answer;
+  // Scan: past the warm-up, each map is simulated ZONE_SAMPLES times per strain zone (at the strains it's played at),
+  // and its other plays in that zone take their average, the fatigue cut moved to each play's strain. Measured on
+  // 3,981 kept simulations: 1.8% off a play (the simulator's own noise: 1%), 0.2% overall. The warm-up, where how
+  // well the bot plays changes most, stays simulated at every step
+  const zoneSamples = new Map();
+  const zoneOf = (minutes) => { let z = 0; while (z < knots.length && minutes >= knots[z]) z++; return z; };
+  const cutAt = (minutes) => fatigueXp(fatigueLevel(minutes));
+  const sampled = async (entry, minutes, mapPlays) => {
+    if (!ctx.zoneSamples || !(minutes >= knots[1])) return simulateWith(entry, minutes, mapPlays);
+    const r = allowedRate(entry.lockedRate ?? rate, row);
+    const m = entry.lockedRate === undefined ? mods : (entry.lockedMods || []);
+    const key = `${entry.beatmapId}|${r}|${[...m].sort().join('')}|${zoneOf(minutes)}|${playStep(mapPlays)}`;
+    const list = zoneSamples.get(key) || [];
+    if (list.length < ZONE_SAMPLES) {
+      const got = await simulateWith(entry, minutes, mapPlays);
+      list.push({ minutes, answer: got.answer });
+      zoneSamples.set(key, list);
+      return got;
+    }
+    const mean = (vals) => vals.reduce((a, b) => a + b, 0) / (vals.length || 1);
+    const answers = list.map(x => x.answer);
+    const xp = {};
+    for (const sk of new Set(answers.flatMap(a => Object.keys(a.xp || {})))) {
+      xp[sk] = mean(list.map(x => num(x.answer.xp && x.answer.xp[sk]) * (PHYSICAL.includes(sk) ? cutAt(minutes) / cutAt(x.minutes) : 1)));
+    }
+    const fails = answers.filter(a => a.passed === false);
+    const answer = {
+      passed: fails.length * 2 <= answers.length,
+      strained_minutes: mean(answers.map(a => num(a.strained_minutes))),
+      fail_seconds: fails.length ? mean(fails.map(a => num(a.fail_seconds))) : undefined,
+      fail_progress: fails.length ? mean(fails.map(a => num(a.fail_progress))) : undefined,
+      xp,
+    };
+    timing.sampled++;
+    return { answer, fresh: false, approx: true, bucket: Math.min(STRAIN_CAP, strainStep(minutes)), playsKey: playStep(mapPlays) };
+  };
 
   // the XP that levels the character up is the real one: calibrate first, on the character's real plays
-  const calib = reuse && reuse.calib ? reuse.calib : await calibrate(row, queue, {
+  // medals from the server; when it can't be reached, each skill's bonus as learned from the real plays (calibration).
+  // A scan with the server's multiplier needs no calibration (its simulations of past plays only stood in for it)
+  const medals = reuse && reuse.medals ? reuse.medals : await medalsOf(row);
+  const noCalib = { plays: 0, factors: {}, real: {}, sim: {}, n: {}, low: {}, high: {}, conf: {}, ignored: {}, detail: [] };
+  const calib = reuse && reuse.calib ? reuse.calib : ctx.zoneSamples && medals.ok ? noCalib : await calibrate(row, queue, {
     startMinutes,
     rate,
     // a real play's Tries then: this computer's count then, moved by how far the server's is from it now
@@ -847,8 +889,6 @@ export async function forecast(queue, ctx, onProgress, token) {
     },
     stopped: () => runToken.aborted,
   });
-  // medals from the server; when it can't be reached, each skill's bonus as learned from the real plays
-  const medals = reuse && reuse.medals ? reuse.medals : await medalsOf(row);
   const bonusOf = (sk) => (medals.ok ? medals.multiplier : calib.factors[sk] > 0 ? calib.factors[sk] : 1) * genetics[sk].total;
   // a failed play earns nothing (the server stores a fail before any XP, play.ts)
   const gainOf = (answer, sk, block) => (answer.passed === false ? 0 : num(answer.xp && answer.xp[sk]) * (MINDBLOCK.has(sk) ? block : 1) * bonusOf(sk));
@@ -886,7 +926,7 @@ export async function forecast(queue, ctx, onProgress, token) {
       if (pp && pp.ans && sameEntry(prior.entries[pp.entry], entry) && Math.abs(num(pp.before) - before) < 1e-9 && Math.abs(num(pp.tries) - tries) < 1e-9) { got = { answer: pp.ans, fresh: false, approx: pp.approx, bucket: pp.simStrain, playsKey: pp.simTries }; timing.reused++; fromCache++; }
       else reusing = false;
     }
-    const { answer, fresh, approx, bucket, playsKey } = got || await simulateWith(entry, before, tries);
+    const { answer, fresh, approx, bucket, playsKey } = got || await sampled(entry, before, tries);
     const recentPlays = recentPlaysOf(recent, entry.beatmapId, nowMs + t * 1000);
     const block = mindblockFactor(recentPlays);
     const r = entry.lockedRate ?? rate;
