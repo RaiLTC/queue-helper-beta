@@ -8,6 +8,10 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 
 - Settings → Debug: an API calls list shows the newest 100 calls the add-on made, to copy into a bug report
 
+### Changed
+
+- Picking another character now switches the game to it, after asking, and scans its own queue (no playlist to pick)
+
 ## [1.2.2] - 2026-12-01
 
 ### Fixed

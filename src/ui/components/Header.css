@@ -36,7 +36,13 @@
 .char-menu button:hover { background: var(--hover); }
 .char-menu button[aria-checked='true'] { background: var(--soft); color: var(--ink); }
 .char-menu .muted { margin-left: auto; }
-.char-empty { padding: 7px 10px; font-size: var(--fs-body); }
+/* a character picked in the menu: the question, with Cancel and Switch under it */
+.char-ask { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; background: var(--soft); border-radius: 6px; font-size: var(--fs-body); }
+.char-ask-buttons { display: flex; justify-content: flex-end; gap: 6px; }
+.char-menu .char-ask-buttons button { height: 28px; padding: 0 12px; justify-content: center; }
+.char-menu .char-ask-buttons .btn-outline { border: 1px solid #3a3b45; }
+.char-menu .char-ask-buttons .btn { color: var(--on); background: var(--a); }
+.char-menu .char-ask-buttons .btn:disabled { opacity: 0.4; }
 .char-now { padding: 0 6px; border-radius: 999px; font-size: 10.5px; line-height: 16px; color: var(--ink); background: var(--soft); }
 
 /* the version: a button only so the header drag leaves it alone (5 clicks unlock Debug); it looks like text */

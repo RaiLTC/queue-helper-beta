@@ -73,10 +73,11 @@ export const TEXT = {
 		charInGame: 'In game',
 		charGen: (n: number) => `Gen ${n}`,
 		charUnknown: (id: number) => `Character ${id}`,
-		playlistPick: 'Pick a playlist',
-		playlistNone: 'Playlist',
-		playlistEmpty: 'No saved playlists',
-		playlistMaps: (n: number) => `${n} map${n === 1 ? '' : 's'}`,
+		switchAsk: (name: string) => `Switch the game to ${name}?`,
+		switchButton: 'Switch',
+		switchCancel: 'Cancel',
+		switchBusy: 'Stop the scan or Suggest first',
+		switching: 'Switching…',
 	},
 
 	settings: {
@@ -354,6 +355,7 @@ export const TEXT = {
 	},
 
 	errors: {
+		switchFailed: 'The game couldn’t switch character. Try again in a moment.',
 		noSimulator: 'This version of the game gives add-ons no simulator. Update oss!idle.',
 		noCharacter: 'Your character couldn’t be read. Sign in, then scan again.',
 		noDatabase: 'The game hasn’t opened its database yet. Try again in a moment.',
