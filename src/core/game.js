@@ -400,6 +400,30 @@ export const logProblem = (where, msg) => {
   if (diagLog.length > 20) diagLog.shift();
 };
 
+let profileKept = null;
+/** What the server works out for a character (its public profile, GET /api/v2/characters/:id, 4K): the medals' XP
+ *  multiplier, each skill's genetics XP multiplier, and the strain bar now (0 to 1). Null when it can't be reached.
+ *  Kept for `maxAgeMs` (the bar moves: a scan asks for it fresh, and the rest of the scan reuses that answer). */
+export async function serverProfile(id, maxAgeMs = 600000) {
+  if (!id) return null;
+  if (profileKept && profileKept.id === id && Date.now() - profileKept.at < maxAgeMs) return profileKept.value;
+  let value = null;
+  try {
+    const res = await fetchT(`${API_URL}/api/v2/characters/${id}`, { credentials: 'include' });
+    if (res.ok) {
+      const body = await res.json();
+      const skills = body && body.skills && typeof body.skills === 'object' ? body.skills : {};
+      const mult = (sk, part) => { const v = Number(skills[sk] && skills[sk].xp_multipliers && skills[sk].xp_multipliers[part]); return v >= 1 ? v : undefined; };
+      const genetics = {};
+      for (const sk of SKILLS) { const g = mult(sk, 'genetics'); if (g !== undefined) genetics[sk] = g; }
+      const bar = Number(body && body.warmup && body.warmup.bar);
+      value = { medals: mult(SKILLS[0], 'medals'), genetics, bar: Number.isFinite(bar) && bar >= 0 && bar <= 1 ? bar : undefined };
+    } else logProblem('profile', `server answered ${res.status}`);
+  } catch (e) { logProblem('profile', e); }
+  if (value) profileKept = { id, at: Date.now(), value };
+  return value;
+}
+
 /** The character's medal XP multiplier, from its public profile on the server: { ok, multiplier, held, unknown },
  *  `ok` false when the server can't be reached. Kept for 10 minutes. */
 export async function medalsOf(row) {
@@ -420,6 +444,9 @@ export async function medalsOf(row) {
       value = { ok: true, multiplier, held: ids.length, unknown };
     } else logProblem('medals', `server answered ${res.status}`);
   } catch (e) { logProblem('medals', e); /* offline: learned from real plays instead */ }
+  // the server's own multiplier (what it gives XP with): the list above misses medals added since it was written
+  const server = (await serverProfile(id))?.medals;
+  if (server) value = { ...value, ok: true, multiplier: server, unknown: 0 };
   if (value.ok) medalsKept = { id, at: Date.now(), value };
   return value;
 }

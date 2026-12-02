@@ -2,6 +2,12 @@
 
 All notable changes to Queue Helper. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.4] - 2026-12-02
+
+### Fixed
+
+- The medal and genetics XP multipliers and the strain bar now come from the server, so newer medals and genes count
+
 ## [1.2.3] - 2026-12-02
 
 ### Added

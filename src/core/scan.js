@@ -3,7 +3,7 @@
 
 import { forecast, initCache, localPlaysOf, saveCache } from './forecast.js';
 import { MODES } from './modes/index.js';
-import { MINDBLOCK, SKILLS, gameRows, geneticsFor, isLnMap, mapNames, num, playlistQueue, queueKey, readQueue, setting } from './game.js';
+import { MINDBLOCK, SKILLS, gameRows, geneticsFor, isLnMap, mapNames, num, playlistQueue, queueKey, readQueue, serverProfile, setting } from './game.js';
 import { barKnots, barOf, restedFatigue, stageOf } from './rules/fatigue.js';
 import { fatigueGenesOf } from './rules/genes.js';
 import { SETTINGS } from './settings.js';
@@ -74,11 +74,13 @@ export async function prepareScan({ api, hours, runs, quick = false, characterId
 		startMinutes = seen ? restedFatigue(seen, Date.now(), genes, gear) : 0;
 		strainFrom = seen ? 'rested' : 'unknown';
 	}
-	const nowBar = barOf(startMinutes, knots);
+	// the bar now: the server's for the character the game is on (read fresh: it moves), else from the strain minutes
+	const server = id === gameId && !row.local ? await serverProfile(id, 0) : null;
+	const nowBar = server && server.bar !== undefined ? server.bar : barOf(startMinutes, knots);
 	const mods = setting('mods', []);
 
 	const ctx = {
-		api, row, genes, geneSource, gear, startMinutes, hours,
+		api, row, genes, geneSource, gear, startMinutes, nowBar, hours,
 		runs: runs || SETTINGS.runsPerPlay,
 		quick,
 		delaySec: Math.max(0, num(setting('autopilotDelay', 30))),

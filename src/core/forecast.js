@@ -3,7 +3,7 @@
 
 import { SETTINGS } from './settings.js';
 import { recordSim } from './debug.js';
-import { MINDBLOCK, RECENT_LIMIT, SKILLS, allowedRate, rateAllowed, simRequest, clearWaiting, fetchT, logPerf, setWaiting, withTimeout, gameRows, logProblem, medalsOf, memoryPlays, mindblockFactor, num, playsSince, recentPlaysOf, serverTries } from './game.js';
+import { MINDBLOCK, RECENT_LIMIT, SKILLS, allowedRate, rateAllowed, simRequest, clearWaiting, fetchT, logPerf, setWaiting, withTimeout, gameRows, logProblem, medalsOf, memoryPlays, mindblockFactor, num, playsSince, recentPlaysOf, serverProfile, serverTries } from './game.js';
 import { LEAD_IN_MS, PHYSICAL, STRAIN_CAP, afterPlay, barKnots, barOf, fatigueLevel, fatigueXp, gainLevels, lerp, restedFatigue, warmup, warmupTrend, xpForLevel } from './rules/fatigue.js';
 import { DAY_MS, geneticsXpOf, recall } from './rules/genes.js';
 
@@ -676,11 +676,15 @@ export async function forecast(queue, ctx, onProgress, token) {
   const first = expand(queue.entries, true);
   const loop = expand(queue.entries, false);
   const plays = [];
-  const samples = [{ t: 0, minutes: startMinutes, bar: barOf(startMinutes, knots) }];
+  // the bar now: the server's when the scan read it (ctx.nowBar), else from the strain minutes
+  const samples = [{ t: 0, minutes: startMinutes, bar: ctx.nowBar ?? barOf(startMinutes, knots) }];
   if (!loop.length) return { plays, samples, knots, loopSec: 0, loopDrift: 0, loopPlays: 0, memory: {}, memoryLocal: {}, triesFrom: {}, counts: () => ({ calls: 0, fromCache: 0 }) };
 
   const mapIds = [...new Set(queue.entries.map(e => e.beatmapId))];
   const genetics = geneticsXpOf(ctx.geneSource ? ctx.geneSource.genetics : row.geneticsJson);
+  // each skill's genetics XP multiplier as the server gives XP with it (the parts above stay, for showing)
+  const profile = row.local ? null : await serverProfile(num(row.id));
+  if (profile) for (const sk of SKILLS) if (genetics[sk] && profile.genetics[sk] !== undefined) genetics[sk] = { ...genetics[sk], total: profile.genetics[sk], from: 'server' };
   // a what-if (Suggestions) reuses what the last scan read: Tries, calibration, medals and the day's plays are the
   // same for every variant of the queue, and reading them again (server requests, database reads) is what's slow
   const reuse = ctx.reuse || null;
