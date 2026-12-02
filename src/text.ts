@@ -39,6 +39,9 @@ export const TEXT = {
 	} as Record<string, [string, string]>,
 
 	overview: {
+		switchTo4k: 'Switch to 4K:',
+		no4k: 'None of your characters plays 4K',
+		fourKLevel: (level: number, gen: number) => `Lv ${level} · Gen ${gen}`,
 		start: 'Press Scan to forecast the queue you’re playing.',
 		peakIn: (d: string) => `Peak in ${d}`,
 		leavesPeakIn: (d: string) => `Leaves Peak in ${d}`,

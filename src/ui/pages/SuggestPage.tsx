@@ -125,7 +125,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 		const { strain, best } = s.result;
 		const base = store.get();
 		return createStore({
-			...base, view: 'overview', hoverT: null, unsupported: null, strainNow: null,
+			...base, view: 'overview', hoverT: null, unsupported: null, fourK: null, strainNow: null,
 			forecast: { ...(base.forecast ?? {}), hours: strain.hours, knots: strain.knots, now: strain.now, samples: best.samples, plays: [], scannedAt: s.at } as never,
 		});
 	}, [s, store]);

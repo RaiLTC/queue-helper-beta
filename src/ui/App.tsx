@@ -29,15 +29,34 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
 	override render() { return this.state.failed ? <div className="card error">{TEXT.errors.crashed as string}</div> : this.props.children; }
 }
 
+/** A mode without a forecast (7K): the small window says so, with the characters that play 4K to switch to. */
+const FourK = ({ store, onPick }: { store: Store, onPick: (id: number) => void }) => {
+	const mode = useStore(store, (s) => s.unsupported) ?? '';
+	const fourK = useStore(store, (s) => s.fourK);
+	const busy = useStore(store, (s) => s.scan.status === 'scanning' || s.suggest.status === 'running');
+	return (
+		<div className="card scan four-k">
+			<span>{(TEXT.errors.noForecast as (m: string) => string)(mode)}</span>
+			{fourK && (fourK.length ? (
+				<span className="four-k-list">
+					<span className="muted">{TEXT.overview.switchTo4k}</span>
+					{fourK.map((c) => (
+						<button key={c.id} type="button" className="btn-outline" disabled={busy} onClick={() => onPick(c.id)}>
+							{c.name || TEXT.header.charUnknown(c.id)} <span className="muted">{TEXT.overview.fourKLevel(c.level, c.generation)}</span>
+						</button>
+					))}
+				</span>
+			) : <span className="muted">{TEXT.overview.no4k}</span>)}
+		</div>
+	);
+};
+
 /** How long the window takes to grow from small to full size. */
 const GROW_MS = 480;
 
 const Overview = ({ store }: { store: Store }) => {
 	const has = useStore(store, (s) => !!s.forecast);
-	const unsupported = useStore(store, (s) => s.unsupported);
 	const bar = useStore(store, (s) => s.settings.strainDisplay === 'bar');
-	// a mode without a forecast (7K): its strain as it is now, nothing ahead
-	if (unsupported) return bar ? <Boundary><StrainBar store={store} /></Boundary> : <div className="overview-top"><Boundary><Gauge store={store} /></Boundary><div className="card empty">{(TEXT.errors.noForecast as (m: string) => string)(unsupported)}</div></div>;
 	if (!has) return <div className="card empty">{TEXT.overview.start}</div>;
 	if (bar) {
 		return (
@@ -67,6 +86,8 @@ export type AppProps = {
 	onClose: () => void,
 	/** Shows another character (the picker beside the version). */
 	onCharacter: (id: number) => void,
+	/** On 7K: switches the game to a character's 4K. */
+	onFourK: (id: number) => void,
 	/** Suggest: find a better queue. */
 	onSuggest: () => void,
 	/** Jam: the next `count` plays of each Speed Jam / Memory map. */
@@ -79,7 +100,7 @@ export type AppProps = {
 	seenBefore: () => string,
 };
 
-export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onSuggest, onJam, onView, onSettings, onExport, seenBefore }: AppProps) => {
+export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onFourK, onSuggest, onJam, onView, onSettings, onExport, seenBefore }: AppProps) => {
 	const open = useStore(store, (s) => s.open);
 	const view = useStore(store, (s) => s.view);
 	const settings = useStore(store, (s) => s.settings);
@@ -90,7 +111,9 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onSu
 	const scannedAt = useStore(store, (s) => s.forecast?.scannedAt ?? 0);
 	// just launched: a small window (the header and the scan bar) until there's something to show; then it grows to
 	// its full size and the side menu and the page come in once it has (growing). It stays full after that
-	const hasForecast = useStore(store, (s) => !!s.forecast || !!s.unsupported);
+	const hasForecast = useStore(store, (s) => !!s.forecast);
+	// a mode without a forecast (7K): the window stays small (Settings and What's new still open full)
+	const small7k = useStore(store, (s) => !!s.unsupported) && view !== 'settings' && view !== 'whatsnew';
 	const near = useStore(store, (s) => s.near);
 	const padPreview = useStore(store, (s) => s.padPreview);
 	const motion = useMotion(store);
@@ -131,7 +154,7 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onSu
 		const t = setTimeout(() => { el.style.width = ''; el.style.height = ''; el.style.transition = ''; setGrowing(false); }, GROW_MS + 20);
 		return () => clearTimeout(t);
 	}, [growing]);
-	const solo = !opened || growing;
+	const solo = !opened || growing || small7k;
 	useEffect(() => {
 		if (open) { setShown(true); setClosing(null); setFx(null); return; }
 		if (!motion || !shown) { setShown(false); return; }
@@ -152,7 +175,7 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onSu
 	const latest = latestVersion();
 	const unread = !!latest && (!settings.seenVersion || newer(latest, settings.seenVersion));
 	// each animation or effect the player turned off gets a class that stops just that (styles.css, StageFx.css)
-	const classes = ['window', !opened && 'compact', settings.fade && fadeState === 'armed' && 'fade', !near && 'away', closing && 'closing', closing && `close-${closing}`, padPreview && 'pad-preview', !settings.animations && 'still', passThrough !== null && 'passing',
+	const classes = ['window', (!opened || small7k) && 'compact', settings.fade && fadeState === 'armed' && 'fade', !near && 'away', closing && 'closing', closing && `close-${closing}`, padPreview && 'pad-preview', !settings.animations && 'still', passThrough !== null && 'passing',
 		!settings.animPages && 'no-pages', !settings.animCharts && 'no-charts', !settings.animControls && 'no-controls',
 		!settings.stageParticles && 'no-particles', !settings.stageGlow && 'no-glow', !settings.xpColors && 'no-xp-colors'].filter(Boolean).join(' ');
 	const style = {
@@ -207,7 +230,7 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onSu
 				{!solo && <Rail tab={view} onTab={(t) => onView(t)} />}
 				<main className="content">
 					{/* keyed by the view and the scan: a new page, or a new forecast, comes in card by card */}
-					{solo ? <ScanBar store={store} onScan={onScan} onStop={onStop} />
+					{solo ? (small7k ? <FourK store={store} onPick={onFourK} /> : <ScanBar store={store} onScan={onScan} onStop={onStop} />)
 						: view === 'settings' ? <div className="view" key="settings"><Boundary><SettingsPage store={store} onChange={onSettings} onExport={onExport} /></Boundary></div>
 						: view === 'whatsnew' ? <div className="view" key="whatsnew"><Boundary><WhatsNew seenBefore={seenBefore()} /></Boundary></div>
 							: (

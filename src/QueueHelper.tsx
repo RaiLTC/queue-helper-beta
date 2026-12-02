@@ -7,7 +7,6 @@ import { gameCharacter } from '@oss-idle/addon-sdk';
 import { ReactAddon } from '@oss-idle/addon-sdk/react';
 import { modeOf } from './core/modes/index.js';
 import { ScanError, runScan } from './core/scan.js';
-import { readStrainNow } from './core/strainNow.js';
 import type { Mode } from './core/modes/index.js';
 import { LIMITS, type Settings, settingsStore, subOf } from './settings.js';
 import { TEXT } from './text.js';
@@ -58,7 +57,7 @@ export class QueueHelper extends ReactAddon {
 		setCallLog(settings.debug);
 		return createStore({
 			open: false, suggest: { status: 'idle' }, jam: { status: 'idle' }, characters: [], characterId: 0, playlists: [], playlistId: 0, view: 'overview', lookAhead: settings.lookAhead, scan: { status: 'idle' }, forecast: null, hoverT: null,
-			unsupported: null, strainNow: null, settings, undo: null, passThrough: null, chatHole: '', fade: 'armed', near: true, padPreview: false,
+			unsupported: null, fourK: null, strainNow: null, settings, undo: null, passThrough: null, chatHole: '', fade: 'armed', near: true, padPreview: false,
 		});
 	})();
 	private scanning?: AbortController;
@@ -127,18 +126,25 @@ export class QueueHelper extends ReactAddon {
 		const mode = modeOf(id);
 		this.noForecastMode = mode && !mode.forecast ? mode : null;
 		this.store.set({ unsupported: this.noForecastMode ? this.noForecastMode.name : null, strainNow: null });
-		if (this.noForecastMode && this.store.get().open) void this.readNow(this.noForecastMode);
+		if (this.noForecastMode && this.store.get().open) void this.loadFourK();
 	}
 
-	/** A mode without a forecast: read its strain as it is now (one API call and one database read). */
-	private async readNow(mode: Mode): Promise<void> {
+	/** A mode without a forecast (7K): the account's characters that play 4K (GET /v1/me/roster), the one the game
+	 *  is on first, to switch to. */
+	private async loadFourK(): Promise<void> {
 		try {
-			const strainNow = await readStrainNow(this.api, mode);
-			if (this.noForecastMode === mode) this.store.set({ strainNow, scan: { status: 'idle' } });
+			const [roster, now] = await Promise.all([
+				fetchT(`${API_URL}/v1/me/roster`, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)),
+				fetchT(`${API_URL}/v1/me/character`, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)),
+			]) as [{ id?: number, name?: string, cells?: Record<string, { generation?: number, overall?: number }> }[] | null, { id?: number } | null];
+			const on = Number(now?.id) || 0;
+			const fourK = (Array.isArray(roster) ? roster : []).filter((c) => c && c.cells && c.cells.mania4k)
+				.map((c) => ({ id: Number(c.id), name: String(c.name || ''), level: Math.floor(Number(c.cells!.mania4k!.overall) || 0), generation: Number(c.cells!.mania4k!.generation) || 1, current: Number(c.id) === on }))
+				.sort((a, b) => Number(b.current) - Number(a.current));
+			this.store.set({ fourK });
 		} catch (e) {
-			const known = e instanceof ScanError ? TEXT.errors[e.message] : undefined;
-			this.log.error('strain read failed', e);
-			this.store.set({ scan: { status: 'error', message: typeof known === 'string' ? known : TEXT.errors.unknown as string } });
+			this.log.error('reading the characters failed', e);
+			this.store.set({ fourK: [] });
 		}
 	}
 
@@ -146,7 +152,7 @@ export class QueueHelper extends ReactAddon {
 		if (open === this.store.get().open) return;
 		this.store.set({ open, hoverT: null, fade: 'armed', near: true });
 		if (open) {
-			if (this.noForecastMode) void this.readNow(this.noForecastMode);
+			if (this.noForecastMode) void this.loadFourK();
 			void this.loadCharacters();
 			this.underCursorUntilMove();
 			this.detach = attachWindowBehaviours({
@@ -234,16 +240,22 @@ export class QueueHelper extends ReactAddon {
 
 	private switching = false;
 
-	/** Switches the game to another character, as its Character Switcher does (the server tells the open game to
-	 *  follow), behind the black screen; then scans that character's own queue. Not while a scan or Suggest runs. */
-	private async switchCharacter(id: number): Promise<void> {
+	/** Switches the game to another character (and with `ruleset`, to that mode), as its Character & Mode Switcher does
+	 *  (the server tells the open game to follow), behind the black screen; then scans that character's own queue. Not
+	 *  while a scan or Suggest runs. */
+	private async switchCharacter(id: number, ruleset?: string): Promise<void> {
 		if (this.scanning || this.suggesting || this.switching) return;
 		this.switching = true;
 		const v = veil(TEXT.header.switching);
 		let failed = '';
 		try {
-			const res = await fetchT(`${API_URL}/v1/me/character/select`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ characterId: id }) });
-			if (!res.ok) throw new Error(`server answered ${res.status}`);
+			const send = async (path: string, method: string, body: unknown) => {
+				const res = await fetchT(`${API_URL}${path}`, { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+				if (!res.ok) throw new Error(`${path}: server answered ${res.status}`);
+			};
+			const on = ruleset ? Number((await fetchT(`${API_URL}/v1/me/character`, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)))?.id) || 0 : 0;
+			if (!ruleset || on !== id) await send('/v1/me/character/select', 'POST', { characterId: id });
+			if (ruleset) await send('/v1/me/ruleset', 'PUT', { ruleset });
 			// the game follows the server: wait until it plays this one, then a moment for it to draw
 			const api = this.api as { me?: (o: { ruleset: string }) => Promise<{ character_id?: number } | null> } | undefined;
 			for (const until = Date.now() + SWITCH_WAIT_MS; Date.now() < until;) {
@@ -295,7 +307,7 @@ export class QueueHelper extends ReactAddon {
 
 	private async scan(quick = false): Promise<void> {
 		const { store } = this;
-		if (this.noForecastMode) { await this.readNow(this.noForecastMode); return; }
+		if (this.noForecastMode) { await this.loadFourK(); return; }
 		if (this.scanning || this.suggesting) return;
 		const controller = new AbortController();
 		this.scanning = controller;
@@ -342,6 +354,7 @@ export class QueueHelper extends ReactAddon {
 				onJam={(count) => void this.jam(count)}
 				onClose={() => this.setOpen(false)}
 				onCharacter={(id) => void this.switchCharacter(id)}
+				onFourK={(id) => void this.switchCharacter(id, 'mania4k')}
 				onView={(view) => this.setView(view)}
 				onSettings={(patch) => this.changeSettings(patch)}
 				onExport={(part) => exportDebug(this.api, part)}

@@ -53,6 +53,8 @@ export type State = {
 	hoverT: number | null,
 	/** The game mode's name when the forecast doesn't support it, or null. */
 	unsupported: string | null,
+	/** On a mode without a forecast (7K): the characters that play 4K, to switch to (null: not read yet). */
+	fourK: { id: number, name: string, level: number, generation: number, current: boolean }[] | null,
 	/** In a mode without a forecast: its strain as it is now. */
 	strainNow: StrainNow | null,
 	settings: Settings,

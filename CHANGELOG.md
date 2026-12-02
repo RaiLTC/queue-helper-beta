@@ -4,6 +4,10 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 
 ## [1.2.4] - 2026-12-02
 
+### Changed
+
+- On 7K the window stays small, with a button for each of your 4K characters to switch to
+
 ### Fixed
 
 - The medal and genetics XP multipliers and the strain bar now come from the server, so newer medals and genes count
