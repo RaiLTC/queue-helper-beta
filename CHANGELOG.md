@@ -7,6 +7,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 ### Fixed
 
 - The medal and genetics XP multipliers and the strain bar now come from the server, so newer medals and genes count
+- Suggest could pick 7K maps you'd played; it now uses 4K maps only, and mindblock counts 4K plays only
 
 ## [1.2.3] - 2026-12-02
 
