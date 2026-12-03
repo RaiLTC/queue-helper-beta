@@ -73,6 +73,8 @@ export type State = {
 	near: boolean,
 	/** The padding's field is focused in Settings: the window shows the padding as an outline. */
 	padPreview: boolean,
+	/** The Live link console (the beta only) is open: its own window. */
+	consoleOpen: boolean,
 };
 
 export const createStore = (initial: State) => {

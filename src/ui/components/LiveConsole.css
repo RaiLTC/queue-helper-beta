@@ -1,0 +1,18 @@
+/* The Live link console (the beta only): its own window, at the right, beside the main one. */
+
+.console-win {
+	position: fixed; z-index: 3; top: 50%; right: 24px; transform: translateY(-50%); translate: var(--dx, 0px) var(--dy, 0px);
+	width: min(560px, 46vw); height: min(640px, 80vh); display: flex; flex-direction: column; gap: 8px; padding: 12px;
+	pointer-events: auto; font-size: var(--fs-body); line-height: 1.4; color: var(--text);
+	background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 80px rgb(0 0 0 / 55%);
+	animation: qh-open var(--dur-2) var(--ease-out);
+}
+.console-head { display: flex; align-items: center; gap: 8px; padding: 2px 4px 6px; cursor: grab; user-select: none; touch-action: none; }
+.console-head .title { flex: none; }
+.console-head .ellipsis { flex: 1; min-width: 0; font-size: var(--fs-small); }
+.console-bar { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 0.5px solid var(--line); font-size: var(--fs-small); }
+.console-bar .muted { flex: 1; min-width: 0; }
+.console-switch { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.console-list { flex: 1; min-height: 0; overflow: auto; padding-right: 4px; }
+.console-list .dbg > summary::before { content: '▸'; flex: none; color: var(--muted); }
+.console-list .dbg[open] > summary::before { content: '▾'; }

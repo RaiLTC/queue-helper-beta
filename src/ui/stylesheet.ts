@@ -15,6 +15,7 @@ import strainBar from './components/StrainBar.css';
 import strainGraph from './components/StrainGraph.css';
 import strainSummary from './components/StrainSummary.css';
 import jamPage from './pages/JamPage.css';
+import liveConsole from './components/LiveConsole.css';
 import levelsPage from './pages/LevelsPage.css';
 import settingsPage from './pages/SettingsPage.css';
 import suggestPage from './pages/SuggestPage.css';
@@ -25,5 +26,5 @@ import xpPage from './pages/XpPage.css';
 export const STYLESHEET = [
 	base, icon, header, rail, scanBar,
 	gauge, strainSummary, strainBar, strainGraph, queueForecast, stageFx,
-	controls, settingsPage, whatsNew, xpPage, levelsPage, suggestPage, jamPage, closing,
+	controls, settingsPage, whatsNew, xpPage, levelsPage, suggestPage, jamPage, liveConsole, closing,
 ].join('\n');

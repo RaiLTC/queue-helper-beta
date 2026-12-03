@@ -61,7 +61,7 @@ export class QueueHelper extends ReactAddon {
 		setCallLog(settings.debug);
 		return createStore({
 			open: false, suggest: { status: 'idle' }, jam: { status: 'idle' }, characters: [], characterId: 0, playlists: [], playlistId: 0, view: 'overview', lookAhead: settings.lookAhead, scan: { status: 'idle' }, forecast: null, hoverT: null,
-			unsupported: null, fourK: null, strainNow: null, settings, undo: null, passThrough: null, chatHole: '', fade: 'armed', near: true, padPreview: false,
+			unsupported: null, fourK: null, strainNow: null, settings, undo: null, passThrough: null, chatHole: '', fade: 'armed', near: true, padPreview: false, consoleOpen: false,
 		});
 	})();
 	private scanning?: AbortController;
@@ -390,6 +390,7 @@ export class QueueHelper extends ReactAddon {
 				onClose={() => this.setOpen(false)}
 				onCharacter={(id) => void this.switchCharacter(id)}
 				onFourK={(id) => void this.switchCharacter(id, 'mania4k')}
+				console={LIVE_ALLOWED}
 				onView={(view) => this.setView(view)}
 				onSettings={(patch) => this.changeSettings(patch)}
 				onExport={(part) => exportDebug(this.api, part)}

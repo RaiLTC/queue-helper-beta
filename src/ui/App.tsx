@@ -12,6 +12,7 @@ import { Rail } from './components/Rail.js';
 import { ScanBar } from './components/ScanBar.js';
 import { StrainBar } from './components/StrainBar.js';
 import { StrainGraph } from './components/StrainGraph.js';
+import { LiveConsole } from './components/LiveConsole.js';
 import { JamPage } from './pages/JamPage.js';
 import { LevelsPage } from './pages/LevelsPage.js';
 import { SettingsPage } from './pages/SettingsPage.js';
@@ -94,13 +95,16 @@ export type AppProps = {
 	onJam: (count: number) => void,
 	onView: (view: View) => void,
 	onSettings: (patch: Partial<Settings>) => void,
+	/** The Live link console can show (the beta only). */
+	console?: boolean,
 	/** Debug: saves the data file for the preview. */
 	onExport: (part: string) => Promise<{ name: string, bytes: number }>,
 	/** The version the player had seen before opening What's new, for its New tags. */
 	seenBefore: () => string,
 };
 
-export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onFourK, onSuggest, onJam, onView, onSettings, onExport, seenBefore }: AppProps) => {
+export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onFourK, onSuggest, onJam, onView, onSettings, onExport, seenBefore, console: hasConsole = false }: AppProps) => {
+	const consoleOpen = useStore(store, (s) => s.consoleOpen);
 	const open = useStore(store, (s) => s.open);
 	const view = useStore(store, (s) => s.view);
 	const settings = useStore(store, (s) => s.settings);
@@ -222,6 +226,7 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onFo
 	return (
 		<>
 		{fx && <ClosingFx kind={fx.kind} rect={fx.rect} />}
+		{hasConsole && consoleOpen && <LiveConsole store={store} onLiveChange={(v) => onSettings({ live: v })} onClose={() => store.set({ consoleOpen: false })} />}
 		{closing === 'blackhole' && <span className="hole-glow" aria-hidden="true" />}
 		<div ref={win} className={classes} style={style} hidden={!shown} role="dialog" aria-label={TEXT.name} onPointerDown={drag} onPointerEnter={inside} onPointerMove={inside} onClickCapture={sound}
 			onPointerLeave={() => { if (store.get().fade === 'entered') store.set({ fade: 'armed' }); }}>

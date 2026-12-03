@@ -12,10 +12,42 @@ const POLL_MS = 2000;
 
 /** JSON that survives functions and Infinity (a forecast holds both). */
 const safe = (v) => JSON.stringify(v, (_, x) => (typeof x === 'function' ? undefined : x === Infinity ? 'Infinity' : x === -Infinity ? '-Infinity' : x));
-const post = (path, value) => fetch(`${LIVE_URL}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: safe(value) });
+const post = (path, text) => fetch(`${LIVE_URL}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: text });
 
-/** Sends an event (a run that finished); nothing happens when the server isn't there. */
-export const liveEvent = (kind, data) => { void post('event', { at: Date.now(), kind, data }).catch(() => {}); };
+// --- the console (Settings → Debug → Live link): the link's state, and each thing Claude asked for and each thing sent
+/** Entries kept, newest first; and how much of an entry's data is kept to show (the rest is cut). */
+const LOG_KEEP = 50;
+const TEXT_KEEP = 300000;
+/**
+ * @typedef {{ n: number, at: number, dir: 'asked' | 'sent', kind: string, args?: any, ms?: number, ok?: boolean, error?: string, bytes?: number, saved?: string, text?: string }} LiveEntry
+ *   `asked`: a command from Claude (with its result sent back); `sent`: one of your runs sent on its own
+ */
+/** @type {LiveEntry[]} */
+let log = [];
+let counter = 0;
+/** `state`: off, waiting (the server isn't answering) or connected; `contact`: the last time it answered. */
+let status = { state: 'off', contact: 0 };
+const listeners = new Set();
+const changed = () => { for (const f of listeners) f(); };
+/** The console's entries (newest first) and the link's state. */
+export const liveLog = () => log;
+export const liveStatus = () => status;
+/** Calls `f` on every change; returns the stop. */
+export const onLive = (f) => { listeners.add(f); return () => { listeners.delete(f); }; };
+export const clearLive = () => { log = []; changed(); };
+const add = (entry) => { log = [{ n: ++counter, ...entry }, ...log].slice(0, LOG_KEEP); changed(); return log[0].n; };
+const update = (n, patch) => { log = log.map((e) => (e.n === n ? { ...e, ...patch } : e)); changed(); };
+const setStatus = (state) => { const contact = state === 'connected' ? Date.now() : status.contact; if (state !== status.state || contact - status.contact > 1000) { status = { state, contact }; changed(); } };
+const kept = (text) => (text.length > TEXT_KEEP ? `${text.slice(0, TEXT_KEEP)}\n… cut here: ${(text.length / 1e6).toFixed(1)} MB in all` : text);
+
+/** Sends an event (one of your runs, finished); nothing happens when the server isn't there. */
+export const liveEvent = (kind, data) => {
+	const text = safe({ at: Date.now(), kind, data });
+	const n = add({ at: Date.now(), dir: 'sent', kind, bytes: text.length, text: kept(text) });
+	const t0 = performance.now();
+	// the server says which file it saved it as
+	void post('event', text).then(async (r) => update(n, { ok: r.ok, ms: Math.round(performance.now() - t0), saved: r.ok ? (await r.json().catch(() => ({}))).file : undefined, error: r.ok ? undefined : `server answered ${r.status}` }), (e) => update(n, { ok: false, error: String((e && e.message) || e) }));
+};
 
 /**
  * Starts asking for commands; returns the stop.
@@ -23,26 +55,32 @@ export const liveEvent = (kind, data) => { void post('event', { at: Date.now(), 
  */
 export function startLive({ version, handlers, onState = () => {} }) {
 	let stopped = false;
+	setStatus('waiting');
 	const loop = async () => {
 		while (!stopped) {
 			try {
 				const res = await fetch(`${LIVE_URL}/command?v=${encodeURIComponent(version)}`, { cache: 'no-store' });
 				onState(true);
+				setStatus('connected');
 				if (res.status === 200) {
 					const c = await res.json();
 					const run = handlers[c.kind];
+					const n = add({ at: Date.now(), dir: 'asked', kind: String(c.kind), args: c.args });
+					const t0 = performance.now();
 					let out;
 					try { out = run ? { id: c.id, kind: c.kind, ok: true, result: await run(c.args || {}) } : { id: c.id, kind: c.kind, ok: false, error: `unknown command: ${c.kind}` }; }
 					catch (e) { out = { id: c.id, kind: c.kind, ok: false, error: String((e && e.stack) || e) }; }
-					await post('result', out).catch(() => {});
+					const text = safe(out);
+					update(n, { ms: Math.round(performance.now() - t0), ok: out.ok, error: out.error, bytes: text.length, saved: `result-${c.id}.json`, text: kept(text) });
+					await post('result', text).then((r) => { if (!r.ok) update(n, { ok: false, error: `couldn't send it back: server answered ${r.status}` }); }, (e) => update(n, { ok: false, error: `couldn't send it back: ${(e && e.message) || e}` }));
 					continue;
 				}
-			} catch (_) { onState(false); }
+			} catch (_) { if (!stopped) { onState(false); setStatus('waiting'); } }
 			await new Promise((r) => setTimeout(r, POLL_MS));
 		}
 	};
 	void loop();
-	return () => { stopped = true; };
+	return () => { stopped = true; setStatus('off'); };
 }
 
 /**

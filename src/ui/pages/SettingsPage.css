@@ -65,3 +65,10 @@
 .dbg-list .dbg > summary > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .dbg-text { display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 8px 12px; color: #9fe39f; background: none; border: 0; border-top: 1px solid var(--line); resize: vertical; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre; user-select: text; }
 .dbg-none { margin: 0 0 10px; }
+
+/* Live link: its state, a dot (green: connected, amber: waiting for the server, grey: off) */
+.live-state { justify-content: flex-start; gap: 8px; font-size: var(--fs-small); }
+.live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.live-dot.connected { background: #4ade80; }
+.live-dot.waiting { background: #f5b942; }
+.dbg-list .live-failed > summary { color: #f87171; }

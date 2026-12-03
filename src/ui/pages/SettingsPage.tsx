@@ -112,7 +112,7 @@ const CallLine = ({ c }: { c: Call }) => {
 };
 
 /** Debug (unlocked by clicking the version 5 times): keeping simulations, and exporting the data for the preview. */
-const Debug = ({ s, onChange, onExport }: { s: Settings, onChange: (patch: Partial<Settings>) => void, onExport: (part: string) => Promise<{ name: string, bytes: number }> }) => {
+const Debug = ({ s, onChange, onExport, onConsole }: { s: Settings, onChange: (patch: Partial<Settings>) => void, onExport: (part: string) => Promise<{ name: string, bytes: number }>, onConsole: () => void }) => {
 	const [kept, setKept] = useState<number | null>(null);
 	// each export's line: what it holds, or how its last export went
 	const [status, setStatus] = useState<Record<string, string>>({});
@@ -127,7 +127,7 @@ const Debug = ({ s, onChange, onExport }: { s: Settings, onChange: (patch: Parti
 		<>
 			<p className="group">{T.debug}</p>
 			<div className="card list">
-				{LIVE_ALLOWED && <Row label={T.live} description={T.liveHelp}><Switch label={T.live} on={!!s.live} onChange={(v) => onChange({ live: v })} /></Row>}
+				{LIVE_ALLOWED && <Row label={T.live} description={T.liveHelp}><button type="button" className="btn-outline" onClick={onConsole}>{T.openConsole}</button><Switch label={T.live} on={!!s.live} onChange={(v) => onChange({ live: v })} /></Row>}
 				<Row label={T.keepSims} description={kept === null ? T.keepSimsHelp : `${T.keepSimsHelp} · ${T.kept(kept)}`}><Switch label={T.keepSims} on={s.keepSims} onChange={(v) => onChange({ keepSims: v })} /></Row>
 				{(EXPORTS as (keyof typeof T.exports)[]).map((part) => (
 					<Row key={part} label={T.exports[part].label} description={status[part] || T.exports[part].help}>
@@ -143,6 +143,7 @@ const Debug = ({ s, onChange, onExport }: { s: Settings, onChange: (patch: Parti
 };
 
 export const SettingsPage = ({ store, onChange, onExport }: { store: Store, onChange: (patch: Partial<Settings>) => void, onExport: (part: string) => Promise<{ name: string, bytes: number }> }) => {
+	const onConsole = () => store.set({ consoleOpen: true });
 	const s = useStore(store, (st) => st.settings);
 	const undo = useStore(store, (st) => st.undo);
 
@@ -225,7 +226,7 @@ export const SettingsPage = ({ store, onChange, onExport }: { store: Store, onCh
 				<Row label={T.passMenus}><Switch label={T.passMenus} on={s.passGameMenus} onChange={(v) => onChange({ passGameMenus: v })} /></Row>
 			</div>
 
-			{s.debug && <Debug s={s} onChange={onChange} onExport={onExport} />}
+			{s.debug && <Debug s={s} onChange={onChange} onExport={onExport} onConsole={onConsole} />}
 
 			<div className="card list">
 				<Row label={T.reset}><button type="button" className="btn-outline" onClick={reset}>{T.resetButton}</button></Row>
