@@ -14,7 +14,7 @@
 // Speed: the search forecasts with stored answers where it has them (quick mode borrows the nearest one), and only
 // the last step asks the simulator for every play.
 
-import { SKILLS, historyMaps, libraryMaps, num, queueKey } from './game.js';
+import { SKILLS, allowedRate, historyMaps, libraryMaps, num, queueKey, rateAllowed } from './game.js';
 import { forecast, knownMaps, officialLibraryFor, ownerOf, saveCache, sharedPlaysFor } from './forecast.js';
 import { gainsOf, prepareScan } from './scan.js';
 import { BAR_ZONES, stageOf } from './rules/fatigue.js';
@@ -224,8 +224,10 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		const got = await libraryMaps(row, skip, { goal: g, rate: num(ctx.rate) || 1, mods: ctx.mods, limit: Math.max(3, Math.ceil(LIBRARY_MAPS / Math.max(1, goals.length))), known, peersFor, officialFor }).catch(() => []);
 		for (const e of got) if (!library.some((x) => x.beatmapId === e.beatmapId)) { library.push(e); skip.push(e.beatmapId); }
 	}
+	// a queue map at a rate you can't play (since a Speed prestige): offered at the nearest one you can
+	const playable = (e) => (e.lockedRate !== undefined && !rateAllowed(e.lockedRate, row) ? { ...e, lockedRate: allowedRate(e.lockedRate, row) } : e);
 	const pool = [
-		...queue.entries.filter((e, i, all) => all.findIndex((x) => x.beatmapId === e.beatmapId && x.lockedRate === e.lockedRate) === i).map((e) => ({ e, from: 'queue' })),
+		...queue.entries.map(playable).filter((e, i, all) => all.findIndex((x) => x.beatmapId === e.beatmapId && x.lockedRate === e.lockedRate) === i).map((e) => ({ e, from: 'queue' })),
 		...history.filter((e) => !seen.has(`${e.beatmapId}@${e.lockedRate ?? ''}`)).map((e) => ({ e, from: 'history' })),
 		...library.map((e) => ({ e, from: 'library' })),
 	];
@@ -288,7 +290,9 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	const heatFirst = (a, b) => b.heat - a.heat;
 	let built = [...picks].sort(heatFirst).map((x) => x.entry);
 	if (cooler && (mode === 'best' || fresh)) built = stage === 'pushing' || stage === 'fatigued' ? [cooler.entry, ...built] : [...built, cooler.entry];
-	const starts = mode === 'dead' ? [base] : fresh ? [base, await evaluate(built)] : [base, await evaluate(built)];
+	// your queue as a start, at rates you can play
+	const own = queue.entries.some((e) => playable(e) !== e) ? await evaluate(queue.entries.map(playable)) : base;
+	const starts = mode === 'dead' ? [own] : [own, await evaluate(built)];
 	// Playlist and New playlist: the official sim's sweep. Each map's strain move gets a price; at each price the maps
 	// worth most for their time less it fill a playlist; the one that holds best, then earns most, is a start
 	if (mode === 'best' || fresh) {

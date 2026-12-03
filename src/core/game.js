@@ -301,7 +301,7 @@ export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods =
   libraryStats.provenOut = provenOut; libraryStats.considered = scored.length; libraryStats.bar = bar;
   scored.length = 0; scored.push(...survivors);
   return scored.sort((a, b) => b.score - a.score).slice(0, limit).map(m => ({
-    beatmapId: m.id, title: names[m.id], lockedRate: rate, lockedMods: mods, repeat: 1, played: 0, lengthSec: catalogLen[m.id],
+    beatmapId: m.id, title: names[m.id], lockedRate: allowedRate(rate, row), lockedMods: mods, repeat: 1, played: 0, lengthSec: catalogLen[m.id],
     history: { perMin: m.real || m.peer || 0, plays: 0, stars: m.stars / rate, library: true, fails: m.failShare, known: m.real !== undefined, peers: m.peer !== undefined },
   }));
 }
@@ -327,7 +327,8 @@ export async function historyMaps(row, skipIds, { days = 7, top = 5, easy = 0 } 
     if ((num(x.rate) || 1) === m.rate && String(x.mods || '') === String(m.mods || '')) { m.xp += xp; m.n++; }
     byMap.set(id, m);
   }
-  const all = [...byMap.values()].filter(m => m.n > 0 && m.xp > 0).map(m => {
+  // only rates you can still play (a Speed prestige resets the upgrades, and their rates with them: shared/rate.ts)
+  const all = [...byMap.values()].filter(m => m.n > 0 && m.xp > 0 && rateAllowed(m.rate, row)).map(m => {
     const lengthSec = catalogLen[m.id];
     const perMin = (m.xp / m.n) / Math.max(0.1, lengthSec / m.rate / 60);
     const mods = (Array.isArray(m.mods) ? m.mods : String(m.mods || '').split(',')).map(v => String(v).trim()).filter(Boolean);

@@ -2,11 +2,15 @@
 
 All notable changes to Queue Helper. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.2.5] - 2026-12-02
+## [1.2.5] - 2026-12-03
 
 ### Changed
 
 - Scan simulates about half as much, with the same result
+
+### Fixed
+
+- Suggest could offer rates you can no longer play after a Speed prestige; it now keeps to the rates you have
 
 ## [1.2.4] - 2026-12-02
 
