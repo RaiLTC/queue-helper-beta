@@ -46,6 +46,10 @@ export async function prepareScan({ api, hours, runs, quick = false, characterId
 	if (rows === null) throw new ScanError('noDatabase');
 	const row = rows[0];
 	if (!row) throw new ScanError('noCharacter');
+	// the rates you can play come from your Speed upgrades and prestige: the server's (as 7K Score Tracker reads them),
+	// since this computer's copy can lag behind a prestige (which resets the upgrades, and their rates with them)
+	const speed = id === gameId && me.skills && me.skills.speed;
+	if (speed && typeof speed.upgrades === 'number') { row.speedUpgrades = num(speed.upgrades); row.speedPrestige = num(speed.prestige); }
 
 	// the game's own character plays the dock's queue; another one, the playlist picked for it (the game hands add-ons
 	// only the queue of the character it plays)

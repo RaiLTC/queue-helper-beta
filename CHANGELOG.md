@@ -10,7 +10,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- Suggest could offer rates you can no longer play after a Speed prestige; it now keeps to the rates you have
+- Scan and Suggest could use rates you can no longer play after a Speed prestige; they now keep to the rates the server says you have
 
 ## [1.2.4] - 2026-12-02
 
