@@ -1,18 +1,18 @@
-// Suggest: builds a better queue, step by step (STEPS). It ranks maps by their XP a second with the cooldown they
-// force counted in ("paired": a heater's minute also pays for the cooler minutes that bring the strain back), picks
-// coolers (the most XP while cooling, or the fastest cooldown), builds a queue from the best, starts it the way the
-// strain now needs (heaters first when Cold, coolers first past Peak), tries every repeat count for every map, then
-// the order, and checks the winner with real simulator answers. The judge is always the whole forecast: the XP the
-// queue gives over the look-ahead, strain and all (the simulator's XP already has the fatigue cut in it).
+// Suggest: builds a better queue in STEPS. It reads your character and your queue's forecast (the number to beat);
+// finds maps (for each goal skill the top performers other players got at your levels, the ones near them simulated at
+// yours), coolers and heaters; ranks them for the mode (XP a second with the cooldown a heater forces counted in);
+// builds a queue, finds each map's repeats, drops the dead weight, forecasts it; no better than your queue: back to
+// the maps for the next ones. Then it adds coolers or heaters to keep the strain where the mode wants it, orders it
+// and forecasts it again. The judge is always the whole forecast: the XP the queue gives over the look-ahead.
 //
 // Modes: Playlist holds the zone the strain is in now (Steady: for good, each loop ending no higher than it started;
 // Steady within the look-ahead: till it ends), then the most XP. Cooldown / Warm-up go into Peak (Max Cooldown / Max
 // Warm-up: soonest, then the XP on the way; Max XP: within the look-ahead, then the most XP). Deadweight keeps to the
-// queue's own maps and order: it only drops the ones giving least and finds each one's repeats (Max XP: the most XP;
-// Steady / Steady within: holding the zone too, as Playlist does).
+// queue's own maps and order: it only drops the ones giving least and finds each one's repeats.
 //
-// Speed: the search forecasts with stored answers where it has them (quick mode borrows the nearest one), and only
-// the last step asks the simulator for every play.
+// Speed: every forecast takes its answers from the zone samples (forecast.js: past the warm-up, each map is simulated
+// a few times per strain zone, as many as the runs setting, and kept until a level-up, upgrade or prestige). So a map
+// costs a few calls per zone and level once, and every queue after that is free.
 
 import { SKILLS, allowedRate, historyMaps, libraryMaps, num, queueKey, rateAllowed } from './game.js';
 import { forecast, knownMaps, officialLibraryFor, ownerOf, saveCache, sharedPlaysFor } from './forecast.js';
@@ -20,36 +20,29 @@ import { gainsOf, prepareScan } from './scan.js';
 import { BAR_ZONES, stageOf } from './rules/fatigue.js';
 
 /** The steps, in order, as the progress bar shows them. */
-export const STEPS = ['read', 'now', 'rank', 'coolers', 'build', 'repeats', 'order', 'exact'];
+export const STEPS = ['read', 'maps', 'coolers', 'heaters', 'rank', 'repeats', 'deadweight', 'forecast', 'balance', 'order', 'final'];
 /** The goal that stands for the skills your queue trains now, and the share of its XP a skill needs to count. */
 export const CURRENT = 'current';
 const CURRENT_SHARE = 0.05;
-/** Repeats tried for each map: 0 (dropped) up to this. */
+/** Repeats tried for each map: 1 up to this (the Deadweight step tries 0). */
 const MAX_REPEAT = 4;
-/** Top performers taken from the whole map catalog (split between the goals). */
-const LIBRARY_MAPS = 30;
-/** Playlists confirmed with exact answers at the end (the winner and the best from other starts). */
-const FINALISTS = 3;
+/** Top performers taken for each goal skill (or all XP); going back takes the next ones, at most MAX_BACK times. */
+const TOP_MAPS = 25;
+const MAX_BACK = 2;
+/** Coolers and heaters kept for balancing. */
+const MOVERS = 5;
+/** A map that moves the strain this much a minute (strain minutes) cools or heats; less is steady. */
+const MOVES = 0.05;
 /** Balanced: a skill is measured against your queue's XP in it, or this share of its best map's over the look-ahead
  *  when that's more (a skill your queue hardly trains would otherwise look like a huge gain from any XP at all). */
 const NEW_SKILL_BAR = 0.2;
 /** Balanced: a skill's growth counts in full up to this (×2 your queue's; Suggest's setting, 0 off), and GROWTH_PAST as much past it. */
 const GROWTH_KNEE = 2;
 const GROWTH_PAST = 0.1;
-/** Maps in a built queue besides its coolers. */
+/** Maps in a built queue besides its cooler. */
 const BUILD_MAPS = 4;
-/** Playlist and New playlist: the size of a playlist the price sweep fills (as the official sim's). */
-const SWEEP_SIZE = 8;
-/** The prices the sweep tries on a minute of drift, in seconds of the loop's XP: positive to bring cooling maps in,
- *  negative heating ones (the official sim's, every other one). */
-const PRICES = [0, ...Array.from({ length: 25 }, (_, i) => 2 ** (i / 2 - 4)).flatMap((p) => [p, -p])];
 /** Passes over the repeats (each map's best count changes the strain the others play at). */
 const REPEAT_PASSES = 3;
-/** Playlist leaving its zone: the best ranked maps tried in place of each map, or added; and how many passes. */
-const FIX_MAPS = 25;
-const FIX_PASSES = 3;
-/** Still leaving it after those: the best heating and the best cooling maps tried (by paired XP), each this many. */
-const FIX_MOVERS = 15;
 /** Playlist and Deadweight's Steady ones: the share of your queue's XP a queue must keep to count as holding. */
 const KEEP_XP = 0.7;
 /** Steady checks the strain this much further than the look-ahead (1.25: a quarter further). */
@@ -69,10 +62,10 @@ const ZONE_EDGES = { cold: [0, BAR_ZONES[0] / 2], warming: [BAR_ZONES[0] / 2, BA
  *   in the look-ahead); `xpToPeak`: the goal's XP till then; `held`: Playlist kept the zone it started in. A queue beats
  *   another by `tier` (what the mode must have), then by `val` (the XP it then wants)
  * @typedef {{ hours: number, knots: number[], now: { t: number, minutes: number, bar: number, stage: string } }} StrainSetup  what the gauge and graph need
- * @typedef {{ base: Tried, best: Tried, ranked: Ranked[], coolers: Ranked[], row: any, tried: number, strain: StrainSetup, zone: string, holds: boolean, label: string, counted: string[], fresh: boolean }} Suggestion
+ * @typedef {{ base: Tried, best: Tried, ranked: Ranked[], coolers: Ranked[], row: any, tried: number, cost: { calls: number, reused: number }, strain: StrainSetup, zone: string, holds: boolean, label: string, counted: string[], fresh: boolean }} Suggestion
  *   `holds`: the mode holds the zone the strain started in (`held` then says if it did); `label`: the playlist the queue
  *   plays (Override playlist writes to it); `counted`: the skills the goal
- *   counted (none: all; Current worked out)
+ *   counted (none: all; Current worked out); `cost`: simulator calls made, and plays answered without one
  */
 
 /**
@@ -95,15 +88,19 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	};
 	const stop = () => { if (signal.aborted) throw new DOMException('stopped', 'AbortError'); };
 
-	// 1. read: the character, its strain, the queue, the simulator's settings
+	// 1. read: the character, its strain, the queue, the simulator's settings; then your queue's forecast
 	at(0);
 	const prep = await prepareScan({ api, hours, runs, quick: true, characterId, playlistId, onProgress: () => {} });
-	const { row, queue, ctx } = prep;
+	const { row, queue } = prep;
+	// every forecast from the zone samples, as many a zone as the runs setting (each one run). Level-ups inside a
+	// forecast stay in: left out, a 6 h forecast gave 24% more XP than with them
+	const ctx = { ...prep.ctx, runs: 1, zoneSamples: Math.min(5, Math.max(1, Math.round(num(runs)) || 1)) };
 	stop();
-
-	// 2. now: the queue as it is, the number to beat
-	at(1);
-	const baseRaw = await forecast(queue, { ...ctx, quick: true }, () => {}, signal);
+	/** Simulator calls made, and plays answered without one (a stored answer or sample). */
+	const cost = { calls: 0, reused: 0 };
+	const tally = (r) => { const fresh = r.plays.filter((p) => p.fresh).length; cost.calls += r.counts().calls; cost.reused += r.plays.length - fresh; };
+	const baseRaw = await forecast(queue, ctx, () => {}, signal);
+	tally(baseRaw);
 	const reuse = { memoryLocal: baseRaw.memoryLocal, memory: baseRaw.memory, triesFrom: baseRaw.triesFrom, calib: baseRaw.calib, medals: baseRaw.medals, recent: baseRaw.recentPlays };
 	// the Current goal: the skills your queue trains now (each giving at least CURRENT_SHARE of its XP)
 	if (goals.includes(CURRENT)) {
@@ -132,13 +129,13 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	let tried = 0;
 	// the XP a holding queue must keep (set once your queue's is known)
 	let floor = 0;
-	/** A queue's forecast and score: the goal's XP over the look-ahead. */
-	const evaluate = async (entries, { exact = false, span = hours } = {}) => {
+	/** A queue's forecast and score: the goal's XP over the look-ahead. `past`: how much further Steady looks. */
+	const evaluate = async (entries, { span = hours, past = holds && sub === 'steady' ? STEADY_PAST : 1 } = {}) => {
 		stop();
 		const q = { ...queue, entries };
 		// Steady also looks STEADY_PAST further than the look-ahead: a drift that only shows after it still counts
-		const past = holds && sub === 'steady' ? STEADY_PAST : 1;
-		const r = await forecast(q, { ...ctx, hours: span * past, quick: !exact, reuse }, () => {}, signal);
+		const r = await forecast(q, { ...ctx, hours: span * past, reuse }, () => {}, signal);
+		tally(r);
 		const shown = r.samples.filter((x) => x.t <= span * 3600);
 		const gain = await gainsOf(r, q);
 		let score = 0, xp = 0, xpToPeak = 0;
@@ -193,7 +190,9 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		tried++;
 		// in the zone all along but drifting: about when it leaves (hours from now)
 		const leaveAt = outSec < 60 && drifting ? leaveFromNow : 0;
-		return { r, entries, score, xp, samples: shown, peakAt, xpToPeak, held: outSec < 60 && !drifting, leaveAt, tier, val, bySkill, shares };
+		// the strain's direction over the last loop: up (+1), down (-1) or level (0), for balancing
+		const climb = last && r.samples.length > 1 ? Math.sign(Math.round((last.bar - r.samples[0].bar) * 50)) : 0;
+		return { r, entries, score, xp, samples: shown, peakAt, xpToPeak, held: outSec < 60 && !drifting, leaveAt, tier, val, bySkill, shares, climb };
 	};
 	/** Whether a queue beats another: a higher tier, or the same and more XP (by 0.1%; by any, Max Cooldown / Max Warm-up). */
 	const better = (a, b) => a.tier > b.tier || (a.tier === b.tier && (sub === 'max' ? a.val > b.val + 1 : a.val > b.val * 1.001));
@@ -203,179 +202,165 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	floor = fresh ? 0 : base.val * KEEP_XP;
 	stop();
 
-	// 3. rank: every map once (the queue's, your best and easiest of the last week, and the top performers in the whole
-	// catalog for the goals), one play of each simulated for real at the strain now: its XP a second and how it moves
-	// the strain a minute; then each heater's XP a second with the cooldown it forces counted in
-	at(2);
-	const seen = new Set(queue.entries.map((e) => `${e.beatmapId}@${e.lockedRate ?? ''}`));
-	// Deadweight: the queue's own maps only
-	const history = mode === 'dead' ? [] : await historyMaps(row, queue.entries.map((e) => e.beatmapId), { days: 7, top: 8, easy: 4 }).catch(() => []);
-	// top performers: for each goal (or all XP), the catalog's best at the queue's rate, ranked by what the simulator
-	// has said at your levels where it has, else by the chart's promise for the goal
+	// what other players at your exact levels really got on a map (the shared cache), at the strain now; and the
+	// official sim's plays within 2 levels in the skills a map gives most (forecast.js officialPlaysFor)
 	const known = knownMaps(ownerOf(row));
-	const skip = [...queue.entries, ...history].map((e) => e.beatmapId);
-	const library = [];
-	// what other players at your exact levels really got on a map (the shared cache), at the strain now
 	const now = Object.fromEntries(SKILLS.map((s) => [s, { level: Math.floor(num(row[s])), xp: num(row[`${s}XP`]), lifetime_xp: num(row[`${s}LifetimeXp`]),
 		prestige: num(row[`${s}Prestige`]), upgrades: num(row[`${s}Upgrades`]), overdrive: num(row[`${s}Overdrive`]) }]));
 	const peersFor = (ids, playsOf) => sharedPlaysFor(now, num(row.generation) || 1, ctx.mods, prep.startMinutes, ids, [num(ctx.rate) || 1], playsOf);
 	const officialFor = (ids, playsOf) => officialLibraryFor(now, num(row.generation) || 1, ctx.mods, prep.startMinutes, ids, [num(ctx.rate) || 1], playsOf);
-	for (const g of mode === 'dead' ? [] : goals.length ? goals : ['all']) {
-		const got = await libraryMaps(row, skip, { goal: g, rate: num(ctx.rate) || 1, mods: ctx.mods, limit: Math.max(3, Math.ceil(LIBRARY_MAPS / Math.max(1, goals.length))), known, peersFor, officialFor }).catch(() => []);
-		for (const e of got) if (!library.some((x) => x.beatmapId === e.beatmapId)) { library.push(e); skip.push(e.beatmapId); }
-	}
 	// a queue map at a rate you can't play (since a Speed prestige): offered at the nearest one you can
 	const playable = (e) => (e.lockedRate !== undefined && !rateAllowed(e.lockedRate, row) ? { ...e, lockedRate: allowedRate(e.lockedRate, row) } : e);
-	const pool = [
-		...queue.entries.map(playable).filter((e, i, all) => all.findIndex((x) => x.beatmapId === e.beatmapId && x.lockedRate === e.lockedRate) === i).map((e) => ({ e, from: 'queue' })),
-		...history.filter((e) => !seen.has(`${e.beatmapId}@${e.lockedRate ?? ''}`)).map((e) => ({ e, from: 'history' })),
-		...library.map((e) => ({ e, from: 'library' })),
-	];
-	/** @type {Ranked[]} */
-	const probes = [];
-	for (let i = 0; i < pool.length; i++) {
-		at(2, i / pool.length, pool[i].e.title);
-		const { e, from } = pool[i];
-		// one play of it, at the strain now, simulated for real (not a stored answer borrowed from another strain)
-		const one = await evaluate([{ ...e, repeat: 1 }], { exact: true, span: Math.max(0.02, (num(e.lengthSec) / (num(e.lockedRate) || num(ctx.rate) || 1) + ctx.delaySec + 5) / 3600) });
-		const p = one.r.plays[0];
-		if (!p) continue;
-		const sec = num(p.lengthMin) * 60 + ctx.delaySec;
-		const gain = await gainsOf(one.r, { ...queue, entries: [e] });
-		const goalXp = SKILLS.reduce((t, sk) => t + gain(p, sk) * worth(sk), 0);
-		const perSec = Object.fromEntries(goals.map((sk) => [sk, gain(p, sk) / Math.max(1, sec)]));
-		probes.push({ entry: { ...e, repeat: 1 }, rate: goalXp / Math.max(1, sec), perSec, sec, heat: ((num(p.minutes) - num(p.before)) / Math.max(1, sec)) * 60, paired: 0, role: 'steady', from });
-	}
-	stop();
-	// balanced: each skill's bar (your queue's XP in it); then every rate and your queue in shares
-	if (balanced) {
-		// against your queue's XP in it, so your queue is 1 in every skill and a playlist's mean is how much they grow
-		// together; a skill your queue hardly trains, against a fifth of its best map's (else any of it would be
-		// worth everything). The best map alone sets too high a bar: a Stamina map that heats too much to use made any
-		// playlist's Stamina look like nothing, and trading it all away cheap
-		for (const sk of goals) {
-			const top = Math.max(0, ...probes.map((x) => x.perSec[sk] ?? 0));
-			const bar = Math.max(base.bySkill[sk] ?? 0, top * hours * 3600 * NEW_SKILL_BAR);
-			weight[sk] = bar > 0 ? 1 / bar : 0;
-		}
-		// a map's rank: its shares a second, each skill's at most GROWTH_KNEE over the look-ahead (as the score caps it)
-		const cap = knee ? knee / (hours * 3600) : Infinity;
-		for (const x of probes) x.rate = goals.reduce((t, sk) => t + Math.min(cap, (x.perSec[sk] ?? 0) * weight[sk]), 0);
-		base = await evaluate(queue.entries);
-		floor = fresh ? 0 : base.val * KEEP_XP;
-		keepSkills = fresh ? null : base.shares;
-	}
-
-	// 4. coolers: the maps that bring the strain down; of the ones cooling well, the one giving the most XP while it does
-	at(3);
-	const cooling = probes.filter((x) => x.heat < -0.05);
-	const fastest = Math.min(0, ...cooling.map((x) => x.heat));
-	const pickCoolers = [...cooling].filter((x) => x.heat <= fastest * 0.3).sort((a, b) => b.rate - a.rate).slice(0, 1);
-	const cooler = pickCoolers[0];
-	for (const x of probes) {
-		x.role = x.heat > 0.05 ? 'heater' : x.heat < -0.05 ? 'cooler' : 'steady';
-		// a heater's minute pays for the cooler minutes that bring its strain back
-		const t = cooler && x.heat > 0 ? x.heat / -cooler.heat : 0;
-		x.paired = cooler ? (x.rate + t * cooler.rate) / (1 + t) : x.rate;
-	}
-	const ranked = [...probes].sort((a, b) => b.paired - a.paired);
-
-	// 5. build: the best by paired XP a second, and the cooler; started the way the strain now needs it
-	at(4);
-	// Cool down / Warm up: only maps that move the strain the right way, strongest first; else the best by paired XP
-	const picks = mode === 'cool' ? ranked.filter((x) => x.heat < 0).sort((a, b) => a.heat - b.heat || b.rate - a.rate).slice(0, BUILD_MAPS)
-		: mode === 'heat' ? ranked.filter((x) => x.heat > 0).sort((a, b) => b.heat - a.heat || b.rate - a.rate).slice(0, BUILD_MAPS)
-			: ranked.filter((x) => x !== cooler).slice(0, BUILD_MAPS);
-	const stage = stageOf(prep.nowBar);
-	const heatFirst = (a, b) => b.heat - a.heat;
-	let built = [...picks].sort(heatFirst).map((x) => x.entry);
-	if (cooler && (mode === 'best' || fresh)) built = stage === 'pushing' || stage === 'fatigued' ? [cooler.entry, ...built] : [...built, cooler.entry];
-	// your queue as a start, at rates you can play
 	const own = queue.entries.some((e) => playable(e) !== e) ? await evaluate(queue.entries.map(playable)) : base;
-	const starts = mode === 'dead' ? [own] : [own, await evaluate(built)];
-	// Playlist and New playlist: the official sim's sweep. Each map's strain move gets a price; at each price the maps
-	// worth most for their time less it fill a playlist; the one that holds best, then earns most, is a start
-	if (mode === 'best' || fresh) {
-		const top = ranked.slice().sort((a, b) => b.rate - a.rate).slice(0, SWEEP_SIZE);
-		// what a second of the best maps earns: a map has to beat it for its time
-		const loop = top.reduce((t, x) => t + x.rate * x.sec, 0) / Math.max(1, top.reduce((t, x) => t + x.sec, 0));
-		const worthOf = (x, price) => x.rate * x.sec - loop * x.sec - price * loop * x.heat * x.sec;
-		const filled = new Set();
-		let sweep = null;
-		for (const [k, price] of (holds ? PRICES : [0]).entries()) {
-			at(4, k / PRICES.length, 'sweep');
-			const pick = ranked.slice().sort((a, b) => worthOf(b, price) - worthOf(a, price)).slice(0, SWEEP_SIZE);
-			const key = pick.map((x) => x.entry.beatmapId).sort().join(',');
-			if (filled.has(key)) continue;
-			filled.add(key);
-			// the hottest first, as the build does
-			const t = await evaluate(pick.sort(heatFirst).map((x) => x.entry));
-			if (!sweep || better(t, sweep)) sweep = t;
-		}
-		if (sweep) starts.push(sweep);
-	}
-	// Playlist: also the best maps that barely move the strain, with the cooler to catch any rise
-	const steadies = ranked.filter((x) => x.role === 'steady').sort((a, b) => b.rate - a.rate).slice(0, BUILD_MAPS).map((x) => x.entry);
-	if ((mode === 'best' || fresh) && steadies.length) starts.push(await evaluate(cooler ? [...steadies, cooler.entry] : steadies));
-
-	// 6. repeats: every count (0 drops it) for every map, holding the others; again, until nothing gains
-	const improve = async (from, label) => {
-		let cur = from;
-		for (let pass = 0; pass < REPEAT_PASSES; pass++) {
-			let gained = false;
-			for (let i = 0; i < cur.entries.length; i++) {
-				for (let r = 0; r <= MAX_REPEAT; r++) {
-					if (r === cur.entries[i].repeat) continue;
-					if (r === 0 && cur.entries.length <= 1) continue;
-					at(5, (pass * cur.entries.length + i + r / (MAX_REPEAT + 1)) / (REPEAT_PASSES * cur.entries.length), `${label} · ${cur.entries[i].title} x${r}`);
-					const entries = r === 0 ? cur.entries.filter((_, j) => j !== i) : cur.entries.map((e, j) => (j === i ? { ...e, repeat: r } : e));
-					const t = await evaluate(entries);
-					if (better(t, cur)) { cur = t; gained = true; if (r === 0) { i--; break; } }
-				}
-			}
-			if (!gained) break;
-		}
-		return cur;
-	};
-	const improved = [];
-	for (const [k, s] of starts.entries()) improved.push(await improve(s, k === 0 ? 'your queue' : 'built'));
-	let best = improved.sort(order)[0];
-
-	// Playlist, still leaving its zone (or drifting, Steady): each map swapped for each of the best ranked maps, and each
-	// of those added, keeping what holds it better; then the repeats again. New playlist always: it grows this way
-	const fix = async (pool, label) => {
-		for (let pass = 0; pass < FIX_PASSES && (best.tier < 0 || fresh); pass++) {
-			let gained = false;
-			const n = best.entries.length;
-			for (let i = 0; i <= n; i++) {
-				for (const [k, c] of pool.entries()) {
-					at(5, (i * pool.length + k) / ((n + 1) * pool.length), `${label} · ${c.title}`);
-					// i < n: map i swapped for c (its repeats kept); i === n: c added at the end
-					const entries = i < n ? best.entries.map((e, j) => (j === i ? { ...c, repeat: e.repeat } : e)) : [...best.entries, { ...c, repeat: 1 }];
-					const t = await evaluate(entries);
-					if (better(t, best)) { best = t; gained = true; }
-				}
-			}
-			if (!gained) break;
-			best = await improve(best, label);
+	const keyOf = (e) => `${e.beatmapId}@${e.lockedRate ?? ''}`;
+	/** @type {Ranked[]} every map simulated so far: one play of it at the strain now */
+	const probes = [];
+	const probed = new Set();
+	/** One play of each map at the strain now (from the stored answers or samples when there are, else simulated at
+	 *  your levels): its XP a second and how it moves the strain a minute. `step`: the progress step it shows under. */
+	const probe = async (list, step) => {
+		const todo = list.filter(({ e }) => !probed.has(keyOf(e)));
+		for (const [k, { e, from }] of todo.entries()) {
+			probed.add(keyOf(e));
+			at(step, k / todo.length, `Simulating ${e.title} ${k + 1}/${todo.length}`);
+			const one = await evaluate([{ ...e, repeat: 1 }], { past: 1, span: Math.max(0.02, (num(e.lengthSec) / (num(e.lockedRate) || num(ctx.rate) || 1) + ctx.delaySec + 5) / 3600) });
+			const p = one.r.plays[0];
+			if (!p) continue;
+			const sec = num(p.lengthMin) * 60 + ctx.delaySec;
+			const gain = await gainsOf(one.r, { ...queue, entries: [e] });
+			const goalXp = SKILLS.reduce((t, sk) => t + gain(p, sk) * worth(sk), 0);
+			const perSec = Object.fromEntries(goals.map((sk) => [sk, gain(p, sk) / Math.max(1, sec)]));
+			const heat = ((num(p.minutes) - num(p.before)) / Math.max(1, sec)) * 60;
+			probes.push({ entry: { ...e, repeat: 1 }, rate: goalXp / Math.max(1, sec), perSec, sec, heat, paired: 0, role: heat > MOVES ? 'heater' : heat < -MOVES ? 'cooler' : 'steady', from });
 		}
 	};
-	if ((mode === 'best' && best.tier < 0) || fresh) {
-		const top = ranked.slice(0, FIX_MAPS);
-		await fix(top.map((x) => x.entry), 'fix');
-		// still leaving it: the best maps that heat and that cool, as a last resort (they give less XP a second)
-		if (holds && best.tier < 0) {
-			const mover = (dir) => ranked.filter((x) => !top.includes(x) && (dir > 0 ? x.heat > 0.05 : x.heat < -0.05)).slice(0, FIX_MOVERS);
-			await fix([...mover(1), ...mover(-1)].map((x) => x.entry), 'balance');
+	// your queue's maps and your best and easiest of the last week (Deadweight: the queue's own maps only)
+	const history = mode === 'dead' ? [] : await historyMaps(row, queue.entries.map((e) => e.beatmapId), { days: 7, top: 8, easy: 4 }).catch(() => []);
+	const firstMaps = [...queue.entries.map(playable).map((e) => ({ e, from: 'queue' })), ...history.map((e) => ({ e, from: 'history' }))];
+	const skip = [...queue.entries, ...history].map((e) => e.beatmapId);
+
+	let coolers = [], heaters = [], ranked = [], best = own, cooler = null;
+	for (let back = 0; ; back++) {
+		// 2. maps: for each goal skill (or all XP), the TOP_MAPS best performers (the next ones on going back)
+		at(1);
+		const library = [];
+		for (const g of mode === 'dead' ? [] : goals.length ? goals : ['all']) {
+			const got = await libraryMaps(row, skip, { goal: g, rate: num(ctx.rate) || 1, mods: ctx.mods, limit: TOP_MAPS, offset: back * TOP_MAPS, known, peersFor, officialFor }).catch(() => []);
+			for (const e of got) if (!library.some((x) => x.beatmapId === e.beatmapId)) library.push(e);
+		}
+		const found = [...(back ? [] : firstMaps), ...library.map((e) => ({ e, from: 'library' }))];
+		await probe(found, 1);
+		stop();
+		// balanced: each skill's bar (your queue's XP in it); then every rate and your queue in shares
+		if (balanced) {
+			// against your queue's XP in it, so your queue is 1 in every skill and a playlist's mean is how much they grow
+			// together; a skill your queue hardly trains, against a fifth of its best map's (else any of it would be
+			// worth everything)
+			for (const sk of goals) {
+				const top = Math.max(0, ...probes.map((x) => x.perSec[sk] ?? 0));
+				const bar = Math.max(base.bySkill[sk] ?? 0, top * hours * 3600 * NEW_SKILL_BAR);
+				weight[sk] = bar > 0 ? 1 / bar : 0;
+			}
+			// a map's rank: its shares a second, each skill's at most GROWTH_KNEE over the look-ahead (as the score caps it)
+			const cap = knee ? knee / (hours * 3600) : Infinity;
+			for (const x of probes) x.rate = goals.reduce((t, sk) => t + Math.min(cap, (x.perSec[sk] ?? 0) * weight[sk]), 0);
+			base = await evaluate(queue.entries);
+			floor = fresh ? 0 : base.val * KEEP_XP;
+			keepSkills = fresh ? null : base.shares;
+		}
+
+		// 3. coolers: Max XP (and Playlist): of the ones cooling well, the most XP while they do; Max Cooldown: the most cooling
+		at(2);
+		const movers = (dir) => {
+			const list = probes.filter((x) => (dir < 0 ? x.heat < -MOVES : x.heat > MOVES));
+			const fastest = Math.max(0, ...list.map((x) => Math.abs(x.heat)));
+			return sub === 'max' ? list.sort((a, b) => Math.abs(b.heat) - Math.abs(a.heat) || b.rate - a.rate).slice(0, MOVERS)
+				: list.filter((x) => Math.abs(x.heat) >= fastest * 0.3).sort((a, b) => b.rate - a.rate).slice(0, MOVERS);
+		};
+		coolers = movers(-1);
+		// 4. heaters: the same, the other way
+		at(3);
+		heaters = movers(1);
+		stop();
+
+		// 5. rank for the mode: XP a second, a heater's with the cooler minutes that bring its strain back counted in
+		at(4);
+		cooler = coolers[0] ?? null;
+		for (const x of probes) {
+			const t = cooler && x.heat > 0 ? x.heat / -cooler.heat : 0;
+			x.paired = cooler ? (x.rate + t * cooler.rate) / (1 + t) : x.rate;
+		}
+		ranked = [...probes].sort((a, b) => b.paired - a.paired);
+		// Cool down / Warm up: only maps that move the strain the right way, strongest first; else the best by paired XP,
+		// started the way the strain now needs it (the cooler first past Peak)
+		const picks = mode === 'cool' ? ranked.filter((x) => x.heat < 0).sort((a, b) => a.heat - b.heat || b.rate - a.rate).slice(0, BUILD_MAPS)
+			: mode === 'heat' ? ranked.filter((x) => x.heat > 0).sort((a, b) => b.heat - a.heat || b.rate - a.rate).slice(0, BUILD_MAPS)
+				: ranked.filter((x) => x !== cooler).slice(0, BUILD_MAPS);
+		let built = [...picks].sort((a, b) => b.heat - a.heat).map((x) => x.entry);
+		if (cooler && (mode === 'best' || fresh)) built = zone === 'pushing' || zone === 'fatigued' ? [cooler.entry, ...built] : [...built, cooler.entry];
+		const starts = mode === 'dead' || !built.length ? [best] : [best, await evaluate(built)];
+
+		// 6. repeats: every count from 1 for every map, holding the others; again, until nothing gains
+		// 7. deadweight: each map dropped where the queue does better without it; then the repeats again
+		const repeats = async (from, step, label) => {
+			let cur = from;
+			for (let pass = 0; pass < REPEAT_PASSES; pass++) {
+				let gained = false;
+				for (let i = 0; i < cur.entries.length; i++) {
+					for (let r = 1; r <= MAX_REPEAT; r++) {
+						if (r === cur.entries[i].repeat) continue;
+						at(step, (pass * cur.entries.length + i + r / (MAX_REPEAT + 1)) / (REPEAT_PASSES * cur.entries.length), `${label} · ${cur.entries[i].title} x${r}`);
+						const t = await evaluate(cur.entries.map((e, j) => (j === i ? { ...e, repeat: r } : e)));
+						if (better(t, cur)) { cur = t; gained = true; }
+					}
+				}
+				if (!gained) break;
+			}
+			return cur;
+		};
+		const deadweight = async (from, label) => {
+			let cur = from;
+			for (let i = 0; i < cur.entries.length && cur.entries.length > 1; i++) {
+				at(6, i / cur.entries.length, `${label} · ${cur.entries[i].title}`);
+				const t = await evaluate(cur.entries.filter((_, j) => j !== i));
+				if (better(t, cur)) { cur = t; i--; }
+			}
+			return cur === from ? cur : repeats(cur, 6, label);
+		};
+		const done = [];
+		for (const [k, s] of starts.entries()) done.push(await repeats(s, 5, k === 0 ? 'your queue' : 'built'));
+		for (const [k, s] of done.entries()) done[k] = await deadweight(s, k === 0 ? 'your queue' : 'built');
+		best = done.sort(order)[0];
+
+		// 8. forecast: the best so far, against your queue. No better: back to the maps for the next ones
+		at(7);
+		if (fresh || mode === 'dead' || better(best, base) || back >= MAX_BACK || !library.length) break;
+		for (const e of library) skip.push(e.beatmapId);
+	}
+
+	// 9. balance: still leaving its zone (or drifting, Steady), a cooler or heater added to keep it there, as many
+	// plays of it as hold it best: coolers when the strain climbs, heaters when it slides. Steady at Peak: the shortest
+	// first (a short one moves it least, so it evens the queue out without taking its time)
+	at(8);
+	if (holds && best.tier < 0) {
+		const short = sub === 'steady' && zone === 'peak';
+		const pool = (best.climb > 0 ? coolers : best.climb < 0 ? heaters : [...coolers, ...heaters]).slice().sort((a, b) => (short ? a.sec - b.sec : 0) || b.rate - a.rate);
+		for (const [k, x] of pool.entries()) {
+			if (best.tier >= 0) break;
+			for (let r = 1; r <= MAX_REPEAT; r++) {
+				at(8, (k + r / (MAX_REPEAT + 1)) / pool.length, `${x.entry.title} x${r}`);
+				const t = await evaluate([...best.entries.filter((e) => keyOf(e) !== keyOf(x.entry)), { ...x.entry, repeat: r }]);
+				if (better(t, best)) best = t;
+			}
 		}
 	}
 
-	// 7. order: each map moved to every place, keeping a move that gains (Deadweight keeps the queue's order)
-	at(6);
+	// 10. order: each map moved to every place, keeping a move that gains (Deadweight keeps the queue's order)
+	at(9);
 	for (let i = 0; mode !== 'dead' && i < best.entries.length; i++) {
 		for (let j = 0; j < best.entries.length; j++) {
 			if (i === j) continue;
-			at(6, (i * best.entries.length + j) / (best.entries.length ** 2), best.entries[i].title);
+			at(9, (i * best.entries.length + j) / (best.entries.length ** 2), best.entries[i].title);
 			const entries = [...best.entries];
 			const [m] = entries.splice(i, 1);
 			entries.splice(j, 0, m);
@@ -384,21 +369,14 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		}
 	}
 
-	// 8. exact: your queue and the finalists (the winner, and the best from each start), with real simulator answers for
-	// every play. The search scored them with borrowed answers, which can rank them wrong: the best once exact wins
-	at(7);
-	const exactBase = await evaluate(queue.entries, { exact: true });
-	const keyOf = (t) => queueKey(t.entries).join(',');
-	const finalists = [best, ...improved].filter((t, i, all) => all.findIndex((x) => keyOf(x) === keyOf(t)) === i).slice(0, FINALISTS);
-	let exactBest = null;
-	for (const [k, t] of finalists.entries()) {
-		at(7, (k + 1) / (finalists.length + 1));
-		const e = keyOf(t) === keyOf({ entries: queue.entries }) ? exactBase : await evaluate(t.entries, { exact: true });
-		if (!exactBest || order(e, exactBest) < 0) exactBest = e;
-	}
+	// 11. final: your queue and the winner forecast again (from the samples, now all taken)
+	at(10);
+	const finalBase = await evaluate(queue.entries);
+	const finalBest = queueKey(best.entries).join(',') === queueKey(queue.entries).join(',') ? finalBase : await evaluate(best.entries);
+	at(10, 1);
 	saveCache();
 	const strip = ({ entries, score, xp, samples, peakAt, xpToPeak, held, leaveAt, tier, val, bySkill }) => ({ entries, score, xp, samples, peakAt, xpToPeak, held, leaveAt, tier, val, bySkill });
 	// New playlist: the one built, whatever your queue gives (the summary shows which is better)
-	return { base: strip(exactBase), best: strip(fresh || order(exactBest, exactBase) <= 0 ? exactBest : exactBase), ranked, coolers: pickCoolers, row, tried, zone, holds, label: String(queue.label || ''), counted: goals, fresh,
+	return { base: strip(finalBase), best: strip(fresh || order(finalBest, finalBase) <= 0 ? finalBest : finalBase), ranked, coolers, row, tried, cost, zone, holds, label: String(queue.label || ''), counted: goals, fresh,
 		strain: { hours, knots: prep.knots, now: { t: 0, minutes: prep.startMinutes, bar: prep.nowBar, stage: stageOf(prep.nowBar) } } };
 }

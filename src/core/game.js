@@ -211,7 +211,7 @@ export const catalogEntries = async () => {
 export const libraryStats = { considered: 0, provenOut: 0, bar: 0, broken: 0, peers: 0, official: 0 };
 /** How many of the best-guessed maps are looked up in the shared cache (one request holds up to 200). */
 const PEER_LOOKUP = 200;
-export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods = [], limit = 12, known = new Map(), peersFor = null, officialFor = null } = {}) {
+export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods = [], limit = 12, offset = 0, known = new Map(), peersFor = null, officialFor = null } = {}) {
   const names = await mapNames();
   const skip = new Set(skipIds.map(Number));
   // the hardest map you've passed in the last 30 days, at about the rate you'd play these
@@ -293,14 +293,17 @@ export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods =
   // proven pruning: a map whose ceiling (most XP a minute it could ever give the goal) is under the best XP a minute
   // a map has really given (simulated at your levels) can't win, so it isn't simulated at all
   const ceilOf = (m) => { const minutes = Math.max(0.1, catalogLen[m.id] / rate / 60); const sk = goal === 'all' ? SKILLS : [goal]; return sk.reduce((t, s) => t + xpCeiling(row, m.id, rate, s, mods, everPlayed.has(m.id)), 0) / minutes; };
-  const bar = Math.max(0, ...scored.filter(m => m.real > 0).map(m => m.real));
+  // the bar: the best XP a minute really given; and (a page of `limit` from `offset`) the last place's proven one: a
+  // map whose ceiling is under it can't make the page
+  const proven = scored.map(m => m.real ?? m.peer).filter(v => v > 0).sort((a, b) => b - a);
+  const bar = Math.max(0, ...scored.filter(m => m.real > 0).map(m => m.real), proven[offset + limit - 1] ?? 0);
   let provenOut = 0;
   const survivors = scored.filter(m => { if (m.real !== undefined || m.peer !== undefined) return true; const c = ceilOf(m); if (c <= bar) { provenOut++; return false; } return true; });
   // the check that the ceilings hold: no map simulated at your levels may have beaten its own ceiling
   libraryStats.broken = scored.filter(m => m.real > 0 && m.real > ceilOf(m) * 1.0001).length;
   libraryStats.provenOut = provenOut; libraryStats.considered = scored.length; libraryStats.bar = bar;
   scored.length = 0; scored.push(...survivors);
-  return scored.sort((a, b) => b.score - a.score).slice(0, limit).map(m => ({
+  return scored.sort((a, b) => b.score - a.score).slice(offset, offset + limit).map(m => ({
     beatmapId: m.id, title: names[m.id], lockedRate: allowedRate(rate, row), lockedMods: mods, repeat: 1, played: 0, lengthSec: catalogLen[m.id],
     history: { perMin: m.real || m.peer || 0, plays: 0, stars: m.stars / rate, library: true, fails: m.failShare, known: m.real !== undefined, peers: m.peer !== undefined },
   }));

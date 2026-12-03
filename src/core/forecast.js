@@ -25,6 +25,10 @@ export const CALL_SPACING_MS = SETTINGS.callSpacingMs;
 export const MAX_PLAYS = 3000;
 /** Scan: simulations of a map per strain zone past the warm-up; its other plays there take their average. */
 export const ZONE_SAMPLES = 3;
+/** The zone samples, kept for the session and shared by Scan and Suggest: by character (its levels, upgrades and
+ *  prestige: a level-up, upgrade or prestige makes a new one), map, rate, mods, zone and Tries step. */
+const zoneStore = new Map();
+const ZONE_KEEP = 20000;
 
 export const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 // Long runs of answers already known come back without ever letting the game draw a frame: every ~10ms, step aside
@@ -834,19 +838,31 @@ export async function forecast(queue, ctx, onProgress, token) {
   // and its other plays in that zone take their average, the fatigue cut moved to each play's strain. Measured on
   // 3,981 kept simulations: 1.8% off a play (the simulator's own noise: 1%), 0.2% overall. The warm-up, where how
   // well the bot plays changes most, stays simulated at every step
-  const zoneSamples = new Map();
+  // how many samples a zone gets: the scan's ZONE_SAMPLES, or Suggest's (its runs setting)
+  const perZone = ctx.zoneSamples === true ? ZONE_SAMPLES : Math.max(1, Math.round(num(ctx.zoneSamples)) || 0);
   const zoneOf = (minutes) => { let z = 0; while (z < knots.length && minutes >= knots[z]) z++; return z; };
   const cutAt = (minutes) => fatigueXp(fatigueLevel(minutes));
   const sampled = async (entry, minutes, mapPlays) => {
     if (!ctx.zoneSamples || !(minutes >= knots[1])) return simulateWith(entry, minutes, mapPlays);
     const r = allowedRate(entry.lockedRate ?? rate, row);
     const m = entry.lockedRate === undefined ? mods : (entry.lockedMods || []);
-    const key = `${entry.beatmapId}|${r}|${[...m].sort().join('')}|${zoneOf(minutes)}|${playStep(mapPlays)}`;
-    const list = zoneSamples.get(key) || [];
-    if (list.length < ZONE_SAMPLES) {
+    const zone = zoneOf(minutes), tries = playStep(mapPlays);
+    const key = `${owner}|${entry.beatmapId}|${r}|${[...m].sort().join('')}|${zone}|${tries}`;
+    let list = zoneStore.get(key);
+    if (!list) {
+      // first time this session: the stored answers in this zone (any run) count as samples already
+      list = [];
+      if (!approxIndex) approxIndex = answerIndex(num(row.id));
+      for (const c of approxIndex.get(`${entry.beatmapId}|${r}|${[...m].sort().join('')}`) || []) {
+        if (list.length >= perZone) break;
+        if (c.own === owner && c.plays === tries && c.bucket >= knots[1] && zoneOf(c.bucket) === zone) list.push({ minutes: c.bucket, answer: c.answer });
+      }
+      zoneStore.set(key, list);
+      if (zoneStore.size > ZONE_KEEP) zoneStore.delete(zoneStore.keys().next().value);
+    }
+    if (list.length < perZone) {
       const got = await simulateWith(entry, minutes, mapPlays);
       list.push({ minutes, answer: got.answer });
-      zoneSamples.set(key, list);
       return got;
     }
     const mean = (vals) => vals.reduce((a, b) => a + b, 0) / (vals.length || 1);

@@ -277,7 +277,7 @@ export const TEXT = {
 		peakNow: 'In Peak now',
 		peakNever: 'Not in the look-ahead',
 		xpOnTheWay: 'XP on the way',
-		steps: ['Read', 'Score now', 'Rank maps', 'Coolers', 'Build', 'Repeats', 'Order', 'Re-simulate finalists'],
+		steps: ['Read', 'Find maps', 'Coolers', 'Heaters', 'Rank', 'Repeats', 'Deadweight', 'Forecast', 'Balance', 'Order', 'Final forecast'],
 		stepOf: (n: number, of: number, name: string) => `Step ${n} of ${of} · ${name}`,
 		inLookAhead: (h: number) => `In ${h} h`,
 		yours: 'Your queue',
@@ -312,7 +312,7 @@ export const TEXT = {
 		noPlaylist: 'This queue isn\'t a saved playlist',
 		name: 'Playlist name',
 		defaultName: 'Queue Helper',
-		tried: (n: number) => `${n} queues tried`,
+		cost: (calls: number, reused: number) => `Simulated ${calls.toLocaleString()} · reused ${reused.toLocaleString()}`,
 	},
 
 	levels: {

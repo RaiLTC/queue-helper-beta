@@ -203,7 +203,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 				)}
 				<div className={gain > 0.002 ? 'sg-gain good' : 'sg-gain muted'}>{same ? T.noBetter : peakMode ? (Number.isFinite(base.peakAt) && Number.isFinite(best.peakAt) && best.peakAt < base.peakAt ? T.sooner(durShort(base.peakAt - best.peakAt)) : '') : `${gain >= 0 ? '+' : '−'}${(Math.abs(gain) * 100).toFixed(1)}%`}</div>
 			</div>
-			<span className="sg-hint muted"><span className="check-chevron" aria-hidden="true"><Icon name="chevron" /></span>{bdOpen ? T.breakdownHide : T.breakdownShow}</span>
+			<span className="sg-hint muted"><span className="check-chevron" aria-hidden="true"><Icon name="chevron" /></span>{bdOpen ? T.breakdownHide : T.breakdownShow}{s.result.cost && <span className="sg-cost">{T.cost(s.result.cost.calls, s.result.cost.reused)}</span>}</span>
 			</button>
 			<div className="check-fold" aria-hidden={!bdOpen}><div className="check-body">
 				<Breakdown base={base.bySkill} best={best.bySkill} counted={s.result.counted} />

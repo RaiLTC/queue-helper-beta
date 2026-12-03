@@ -65,7 +65,9 @@
 /* the summary opens the XP breakdown: the whole card is the button, a grey hint under it says so */
 .sg-summary-btn { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 0; color: inherit; text-align: left; background: none; border: 0; font: inherit; cursor: pointer; }
 .sg-summary-btn .sg-summary { width: 100%; }
-.sg-hint { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-small); }
+.sg-hint { display: flex; align-items: center; gap: 4px; font-size: var(--fs-small); }
+/* the simulator calls the run made, and the plays answered without one, at the hint's right */
+.sg-cost { margin-left: auto; }
 .sg-summary-btn:hover .sg-hint, .sg-summary-btn:hover .check-chevron { color: var(--text); }
 .sg-bd { display: flex; flex-direction: column; }
 .sg-bd-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px 110px 150px; gap: 12px; align-items: center; min-height: 32px; border-top: 0.5px solid var(--line); font-variant-numeric: tabular-nums; }
