@@ -31,6 +31,8 @@ const TOP_MAPS = 25;
 const MAX_BACK = 2;
 /** Coolers and heaters kept for balancing. */
 const MOVERS = 5;
+/** Passes of swaps over a queue (each gain changes what the others are worth). */
+const SWAP_PASSES = 2;
 /** A map that moves the strain this much a minute (strain minutes) cools or heats; less is steady. */
 const MOVES = 0.05;
 /** Balanced: a skill is measured against your queue's XP in it, or this share of its best map's over the look-ahead
@@ -240,6 +242,71 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	const skip = [...queue.entries, ...history].map((e) => e.beatmapId);
 
 	let coolers = [], heaters = [], ranked = [], best = own, cooler = null;
+	// 6. repeats: every count from 1 for every map, holding the others; again, until nothing gains
+	// 7. deadweight: each map dropped where the queue does better without it; then the repeats again
+	const repeats = async (from, step, label) => {
+		let cur = from;
+		for (let pass = 0; pass < REPEAT_PASSES; pass++) {
+			let gained = false;
+			for (let i = 0; i < cur.entries.length; i++) {
+				for (let r = 1; r <= MAX_REPEAT; r++) {
+					if (r === cur.entries[i].repeat) continue;
+					at(step, (pass * cur.entries.length + i + r / (MAX_REPEAT + 1)) / (REPEAT_PASSES * cur.entries.length), `${label} · ${cur.entries[i].title} x${r}`);
+					const t = await evaluate(cur.entries.map((e, j) => (j === i ? { ...e, repeat: r } : e)));
+					if (better(t, cur)) { cur = t; gained = true; }
+				}
+			}
+			if (!gained) break;
+		}
+		return cur;
+	};
+	const deadweight = async (from, label) => {
+		let cur = from;
+		for (let i = 0; i < cur.entries.length && cur.entries.length > 1; i++) {
+			at(6, i / cur.entries.length, `${label} · ${cur.entries[i].title}`);
+			const t = await evaluate(cur.entries.filter((_, j) => j !== i));
+			if (better(t, cur)) { cur = t; i--; }
+		}
+		return cur === from ? cur : repeats(cur, 6, label);
+	};
+	/** Step 7's swaps for one queue (see there). */
+	const swaps = async (from, label) => {
+		let cur = from;
+		const pool = ranked.slice(0, TOP_MAPS).map((x) => x.entry);
+		for (let pass = 0; pass < SWAP_PASSES; pass++) {
+			let gained = false;
+			const n = cur.entries.length;
+			for (let i = 0; i <= n; i++) {
+				for (const [k, c] of pool.entries()) {
+					if (cur.entries.some((e) => keyOf(e) === keyOf(c))) continue;
+					at(6, (pass * (n + 1) * pool.length + i * pool.length + k) / (SWAP_PASSES * (n + 1) * pool.length), `${label} · swap · ${c.title}`);
+					// i < n: map i swapped for c (its repeats kept); i === n: c added at the end
+					const entries = i < n ? cur.entries.map((e, j) => (j === i ? { ...c, repeat: e.repeat } : e)) : [...cur.entries, { ...c, repeat: 1 }];
+					const t = await evaluate(entries);
+					if (better(t, cur)) { cur = t; gained = true; }
+				}
+			}
+			if (!gained) break;
+			cur = await repeats(cur, 6, label);
+		}
+		return cur;
+	};
+	/** Step 9 for one queue (see there). */
+	const balance = async (from, label) => {
+		let cur = from;
+		if (!holds || cur.tier >= 0) return cur;
+		const short = sub === 'steady' && zone === 'peak';
+		const pool = (cur.climb > 0 ? coolers : cur.climb < 0 ? heaters : [...coolers, ...heaters]).slice().sort((a, b) => (short ? a.sec - b.sec : 0) || b.rate - a.rate);
+		for (const [k, x] of pool.entries()) {
+			if (cur.tier >= 0) break;
+			for (let r = 1; r <= MAX_REPEAT; r++) {
+				at(8, (k + r / (MAX_REPEAT + 1)) / pool.length, `${label} · ${x.entry.title} x${r}`);
+				const t = await evaluate([...cur.entries.filter((e) => keyOf(e) !== keyOf(x.entry)), { ...x.entry, repeat: r }]);
+				if (better(t, cur)) cur = t;
+			}
+		}
+		return cur;
+	};
 	for (let back = 0; ; back++) {
 		// 2. maps: for each goal skill (or all XP), the TOP_MAPS best performers (the next ones on going back)
 		at(1);
@@ -300,59 +367,31 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		if (cooler && (mode === 'best' || fresh)) built = zone === 'pushing' || zone === 'fatigued' ? [cooler.entry, ...built] : [...built, cooler.entry];
 		const starts = mode === 'dead' || !built.length ? [best] : [best, await evaluate(built)];
 
-		// 6. repeats: every count from 1 for every map, holding the others; again, until nothing gains
-		// 7. deadweight: each map dropped where the queue does better without it; then the repeats again
-		const repeats = async (from, step, label) => {
-			let cur = from;
-			for (let pass = 0; pass < REPEAT_PASSES; pass++) {
-				let gained = false;
-				for (let i = 0; i < cur.entries.length; i++) {
-					for (let r = 1; r <= MAX_REPEAT; r++) {
-						if (r === cur.entries[i].repeat) continue;
-						at(step, (pass * cur.entries.length + i + r / (MAX_REPEAT + 1)) / (REPEAT_PASSES * cur.entries.length), `${label} · ${cur.entries[i].title} x${r}`);
-						const t = await evaluate(cur.entries.map((e, j) => (j === i ? { ...e, repeat: r } : e)));
-						if (better(t, cur)) { cur = t; gained = true; }
-					}
-				}
-				if (!gained) break;
-			}
-			return cur;
-		};
-		const deadweight = async (from, label) => {
-			let cur = from;
-			for (let i = 0; i < cur.entries.length && cur.entries.length > 1; i++) {
-				at(6, i / cur.entries.length, `${label} · ${cur.entries[i].title}`);
-				const t = await evaluate(cur.entries.filter((_, j) => j !== i));
-				if (better(t, cur)) { cur = t; i--; }
-			}
-			return cur === from ? cur : repeats(cur, 6, label);
-		};
+		const label = (k) => (k === 0 ? 'your queue' : 'built');
+		// the floor (KEEP_XP of your queue's XP) is for your queue's fixes: a built queue starts far under it and has to
+		// climb, so it searches without it, and is judged with it once done
+		const keep = floor;
 		const done = [];
-		for (const [k, s] of starts.entries()) done.push(await repeats(s, 5, k === 0 ? 'your queue' : 'built'));
-		for (const [k, s] of done.entries()) done[k] = await deadweight(s, k === 0 ? 'your queue' : 'built');
-		best = done.sort(order)[0];
+		for (const [k, s] of starts.entries()) { floor = k === 0 ? keep : 0; done.push(await repeats(k === 0 ? s : await evaluate(s.entries), 5, label(k))); }
+		for (const [k, s] of done.entries()) { floor = k === 0 ? keep : 0; done[k] = await deadweight(s, label(k)); }
+		// and swaps: each of the best ranked maps tried in place of each map, and added at the end, judged by the whole
+		// forecast (a map's one play can't show the mindblock and strain a queue of it builds up); then the repeats again
+		if (mode === 'best' || fresh) for (const [k, s] of done.entries()) { floor = k === 0 ? keep : 0; done[k] = await swaps(s, label(k)); }
 
-		// 8. forecast: the best so far, against your queue. No better: back to the maps for the next ones
+		// 8. forecast: each queue so far, with what holds it and what it gives
 		at(7);
+		// 9. balance: a queue still leaving its zone (or drifting, Steady) gets a cooler or heater added to keep it there,
+		// as many plays of it as hold it best: coolers when the strain climbs, heaters when it slides. Steady at Peak: the
+		// shortest first (a short one moves it least, so it evens the queue out without taking its time). Each queue is
+		// balanced before they're compared: a built queue of the best maps heats too much to hold until it is
+		at(8);
+		for (const [k, s] of done.entries()) { floor = k === 0 ? keep : 0; done[k] = await balance(s, label(k)); }
+		floor = keep;
+		for (const [k, s] of done.entries()) if (k > 0) done[k] = await evaluate(s.entries);
+		best = done.sort(order)[0];
+		// no better than your queue: back to the maps for the next ones
 		if (fresh || mode === 'dead' || better(best, base) || back >= MAX_BACK || !library.length) break;
 		for (const e of library) skip.push(e.beatmapId);
-	}
-
-	// 9. balance: still leaving its zone (or drifting, Steady), a cooler or heater added to keep it there, as many
-	// plays of it as hold it best: coolers when the strain climbs, heaters when it slides. Steady at Peak: the shortest
-	// first (a short one moves it least, so it evens the queue out without taking its time)
-	at(8);
-	if (holds && best.tier < 0) {
-		const short = sub === 'steady' && zone === 'peak';
-		const pool = (best.climb > 0 ? coolers : best.climb < 0 ? heaters : [...coolers, ...heaters]).slice().sort((a, b) => (short ? a.sec - b.sec : 0) || b.rate - a.rate);
-		for (const [k, x] of pool.entries()) {
-			if (best.tier >= 0) break;
-			for (let r = 1; r <= MAX_REPEAT; r++) {
-				at(8, (k + r / (MAX_REPEAT + 1)) / pool.length, `${x.entry.title} x${r}`);
-				const t = await evaluate([...best.entries.filter((e) => keyOf(e) !== keyOf(x.entry)), { ...x.entry, repeat: r }]);
-				if (better(t, best)) best = t;
-			}
-		}
 	}
 
 	// 10. order: each map moved to every place, keeping a move that gains (Deadweight keeps the queue's order)

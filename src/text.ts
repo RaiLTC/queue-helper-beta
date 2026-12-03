@@ -146,6 +146,8 @@ export const TEXT = {
 		resetButton: 'Reset',
 		resetDone: 'Settings reset',
 		debug: 'Debug',
+		live: 'Live link',
+		liveHelp: 'Sends your Scan and Suggest runs to Claude on this computer, and runs the tests it asks for. Changes nothing in the game',
 		keepSims: 'Keep every simulation',
 		keepSimsHelp: 'Saves each simulator answer on this computer, for the export',
 		kept: (n: number) => `${n.toLocaleString('en-US')} simulations kept`,
@@ -371,3 +373,6 @@ export const TEXT = {
 		crashed: 'This part of Queue Helper stopped working.',
 	} as Record<string, string | ((mode: string) => string)>,
 };
+
+/** The Live link (Debug) is the beta's only: the one whose changelog is the beta repo's. */
+export const LIVE_ALLOWED = TEXT.whatsNew.fullUrl.includes('queue-helper-beta');

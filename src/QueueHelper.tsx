@@ -9,13 +9,14 @@ import { modeOf } from './core/modes/index.js';
 import { ScanError, runScan } from './core/scan.js';
 import type { Mode } from './core/modes/index.js';
 import { LIMITS, type Settings, settingsStore, subOf } from './settings.js';
-import { TEXT } from './text.js';
+import { LIVE_ALLOWED, TEXT } from './text.js';
 import { releaseBackgrounds } from './core/backgrounds.js';
 import { flushCache } from './core/forecast.js';
-import { exportDebug, flushDebug, setCallLog, setDebug, watchApi } from './core/debug.js';
+import { exportDebug, flushDebug, loggedCalls, setCallLog, setDebug, watchApi } from './core/debug.js';
 import { runSuggest } from './core/suggest.js';
 import { API_URL, fetchT } from './core/game.js';
 import { runJam } from './core/jam.js';
+import { forecastOf, liveEvent, startLive } from './core/live.js';
 import { type Cue, play } from './ui/sound.js';
 import { App } from './ui/App.js';
 import { latestVersion } from './ui/pages/WhatsNew.js';
@@ -49,6 +50,9 @@ const untilStopped = <T,>(work: Promise<T>, signal: AbortSignal): Promise<T> => 
 
 /** How long a switch waits for the game to follow, and then for it to draw. */
 const SWITCH_WAIT_MS = 6000, SWITCH_SETTLE_MS = 1200;
+
+/** A Live link Suggest's settings over the player's. */
+type SuggestOver = { mode?: 'best' | 'new' | 'cool' | 'heat' | 'dead', sub?: 'steady' | 'within' | 'xp' | 'max', goals?: string[], hours?: number, runs?: number, knee?: number };
 
 export class QueueHelper extends ReactAddon {
 	private readonly store = (() => {
@@ -96,6 +100,8 @@ export class QueueHelper extends ReactAddon {
 		this.aboveCursor();
 		this.own(() => this.cursorWait?.());
 		this.own(this.hotkeys.register(TOGGLE, () => this.setOpen(!this.store.get().open), { allowInText: true }));
+		this.followLive();
+		this.own(() => this.stopLive?.());
 		const ruleset = this.game.ruleset;
 		if (ruleset?.current) this.followMode(ruleset.current());
 		const stop = ruleset?.watch?.((id) => this.followMode(id));
@@ -183,10 +189,36 @@ export class QueueHelper extends ReactAddon {
 		}
 	}
 
+	private stopLive?: () => void;
+	/** Live link on (Debug → Live link, the beta only): asks Claude's local server for tests, posts each run there. */
+	private get liveOn(): boolean { const { settings } = this.store.get(); return LIVE_ALLOWED && settings.debug && settings.live; }
+	private followLive(): void {
+		if (this.liveOn && !this.stopLive) {
+			this.stopLive = startLive({
+				version: this.meta.version ?? '',
+				handlers: {
+					// what the add-on knows now: settings, characters, the last scan's and Suggest's state
+					state: async () => { const s = this.store.get(); return { version: this.meta.version, settings: s.settings, lookAhead: s.lookAhead, characters: s.characters, characterId: s.characterId, scan: s.scan, suggest: s.suggest, forecast: s.forecast }; },
+					// a scan, as the Scan button does (the window shows it)
+					scan: async () => { await this.scan(); return this.store.get().forecast; },
+					// a Suggest with these settings over yours (mode, sub, goals, hours, runs, knee); the window shows it
+					suggest: async (args: SuggestOver) => { await this.suggest(args); return this.store.get().suggest; },
+					// a forecast of a queue (entries; none: the game's) from the strain now, nothing changed
+					forecast: async (args: { entries?: unknown[], hours?: number, runs?: number, zoneSamples?: boolean | number }) => {
+						const { settings, lookAhead, characterId, playlistId } = this.store.get();
+						return forecastOf({ api: this.api, hours: args.hours ?? lookAhead, runs: args.runs ?? settings.runsPerPlay, characterId, playlistId, entries: args.entries, zoneSamples: args.zoneSamples ?? true });
+					},
+					// the API calls logged (Debug → API calls)
+					calls: async () => loggedCalls(),
+				},
+			});
+		} else if (!this.liveOn && this.stopLive) { this.stopLive(); this.stopLive = undefined; }
+	}
+
 	private suggesting?: AbortController;
 
 	/** Suggest: builds a better queue (core/suggest.js), its steps shown on the scan bar. Stop ends it. */
-	private async suggest(): Promise<void> {
+	private async suggest(over: SuggestOver = {}): Promise<void> {
 		const { store } = this;
 		if (this.suggesting || this.scanning) return;
 		const controller = new AbortController();
@@ -197,11 +229,12 @@ export class QueueHelper extends ReactAddon {
 		try {
 			const { settings, lookAhead, characterId, playlistId } = store.get();
 			const result = await untilStopped(runSuggest({
-				api: this.api, hours: lookAhead, runs: settings.runsPerPlay, characterId, playlistId,
-				goals: Array.isArray(settings.suggestGoals) ? settings.suggestGoals : [], mode: settings.suggestMode ?? 'best', sub: subOf(settings), knee: settings.suggestDiminish === false ? 0 : settings.suggestKnee ?? 2, signal: controller.signal,
+				api: this.api, hours: over.hours ?? lookAhead, runs: over.runs ?? settings.runsPerPlay, characterId, playlistId,
+				goals: over.goals ?? (Array.isArray(settings.suggestGoals) ? settings.suggestGoals : []), mode: over.mode ?? settings.suggestMode ?? 'best', sub: over.sub ?? subOf(settings), knee: over.knee ?? (settings.suggestDiminish === false ? 0 : settings.suggestKnee ?? 2), signal: controller.signal,
 				onStep: ({ step, frac, text }) => { if (this.suggesting === controller) store.set({ suggest: { status: 'running', step, frac, text } }); },
 			}), controller.signal);
 			store.set({ suggest: { status: 'done', result, at: Date.now() } });
+			if (this.liveOn) liveEvent('suggest', { over, settings, hours: over.hours ?? lookAhead, result });
 			cue('done');
 		} catch (e) {
 			if (controller.signal.aborted) { store.set({ suggest: { status: 'idle' } }); return; }
@@ -303,6 +336,7 @@ export class QueueHelper extends ReactAddon {
 		setCallLog(next.debug);
 		// a new default look-ahead also sets the scan bar's field
 		this.store.set({ settings: next, lookAhead: patch.lookAhead !== undefined ? next.lookAhead : lookAhead });
+		this.followLive();
 	}
 
 	private async scan(quick = false): Promise<void> {
@@ -330,6 +364,7 @@ export class QueueHelper extends ReactAddon {
 				},
 			}), controller.signal);
 			store.set({ forecast, scan: { status: 'idle' } });
+			if (this.liveOn) liveEvent('scan', { quick, hours: store.get().lookAhead, forecast });
 			cue('done');
 		} catch (e) {
 			// stopped: idle, unless another scan has taken its place (a character picked)

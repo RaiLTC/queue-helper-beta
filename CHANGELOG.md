@@ -9,6 +9,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Suggest works in 11 steps: find maps, coolers and heaters, rank, repeats, drop dead weight, forecast, balance, order and a final forecast. When it can't beat your queue, it goes back for the next best maps
 - Suggest simulates far less: each map is simulated a few times per strain zone, and Scan and Suggest share those until a level-up, upgrade or prestige
 - Suggest shows which map it's simulating, and how many plays it simulated or reused
+- Suggest tries the best maps in place of each of your queue's maps, so it finds better queues than before
 
 ## [1.2.5] - 2026-12-03
 

@@ -59,6 +59,8 @@ export type Settings = {
 	suggestKnee: number,
 	debug: boolean,
 	keepSims: boolean,
+	/** Debug, the beta only: the Live link to Claude's local server (core/live.js). */
+	live: boolean,
 	/** The playlist last picked for each other character, by character id. */
 	playlistFor: Record<string, number>,
 	/** Levels: follow the upgrade routes from Gemini's level up sim (when it's installed). */
@@ -115,6 +117,7 @@ export const DEFAULTS: Settings = {
 	suggestKnee: 2,
 	debug: false,
 	keepSims: false,
+	live: false,
 	playlistFor: {},
 	stageEffects: true,
 	stageParticles: true,

@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { type AccentId, DEFAULTS, LIMITS, type Settings } from '../../settings.js';
-import { TEXT } from '../../text.js';
+import { LIVE_ALLOWED, TEXT } from '../../text.js';
 import { NumberField, Row, Segmented, Slider, Stepper, Switch } from '../components/controls.js';
 import { Icon } from '../components/Icon.js';
 import { EXPORTS, clearCalls, clearKept, keptCount, loggedCalls, onCalls } from '../../core/debug.js';
@@ -127,6 +127,7 @@ const Debug = ({ s, onChange, onExport }: { s: Settings, onChange: (patch: Parti
 		<>
 			<p className="group">{T.debug}</p>
 			<div className="card list">
+				{LIVE_ALLOWED && <Row label={T.live} description={T.liveHelp}><Switch label={T.live} on={!!s.live} onChange={(v) => onChange({ live: v })} /></Row>}
 				<Row label={T.keepSims} description={kept === null ? T.keepSimsHelp : `${T.keepSimsHelp} · ${T.kept(kept)}`}><Switch label={T.keepSims} on={s.keepSims} onChange={(v) => onChange({ keepSims: v })} /></Row>
 				{(EXPORTS as (keyof typeof T.exports)[]).map((part) => (
 					<Row key={part} label={T.exports[part].label} description={status[part] || T.exports[part].help}>

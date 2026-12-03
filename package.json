@@ -1,6 +1,6 @@
 {
   "name": "queue-helper",
-  "version": "1.2.61",
+  "version": "1.2.62",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
