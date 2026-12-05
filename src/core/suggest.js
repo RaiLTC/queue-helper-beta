@@ -354,7 +354,8 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 			// queue is 1 in every skill and a playlist's mean is how much they grow together; a skill your queue hardly
 			// trains, against a fifth of its best map's (else any of it would be worth everything)
 			for (const sk of goals) {
-				const top = Math.max(0, ...probes.map((x) => x.perSec[sk] ?? 0));
+				// the second best map, so one simulation that came out far too high can't set it alone
+				const top = fairOn ? [...probes.map((x) => x.perSec[sk] ?? 0), 0, 0].sort((a, b) => b - a)[1] : Math.max(0, ...probes.map((x) => x.perSec[sk] ?? 0));
 				const bar = fairOn ? top * hours * 3600 : Math.max(base.bySkill[sk] ?? 0, top * hours * 3600 * NEW_SKILL_BAR);
 				weight[sk] = bar > 0 ? 1 / bar : 0;
 			}
@@ -363,6 +364,9 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 			base = await evaluate(queue.entries);
 			floor = fresh ? 0 : base.val * KEEP_XP;
 			keepSkills = fresh ? null : base.shares;
+			// and the queue the steps start from, scored in shares too (it was scored before there were any: in raw XP,
+			// which no queue could beat)
+			best = await evaluate(best.entries);
 		}
 
 		// 3. coolers: Max XP (and Playlist): of the ones cooling well, the most XP while they do; Max Cooldown: the most cooling
