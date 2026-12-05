@@ -32,7 +32,7 @@ const MAX_BACK = 2;
 /** Coolers and heaters kept for balancing. */
 const MOVERS = 5;
 /** Passes of swaps over a queue (each gain changes what the others are worth). */
-const SWAP_PASSES = 2;
+const SWAP_PASSES = 3;
 /** A map that moves the strain this much a minute (strain minutes) cools or heats; less is steady. */
 const MOVES = 0.05;
 /** Balanced: a skill is measured against your queue's XP in it, or this share of its best map's over the look-ahead
@@ -256,7 +256,8 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 				for (let r = 1; r <= MAX_REPEAT; r++) {
 					if (r === cur.entries[i].repeat) continue;
 					at(step, (pass * cur.entries.length + i + r / (MAX_REPEAT + 1)) / (REPEAT_PASSES * cur.entries.length), `${label} · ${cur.entries[i].title} x${r}`);
-					const t = await evaluate(cur.entries.map((e, j) => (j === i ? { ...e, repeat: r } : e)));
+					// a count that gives more but tips the strain is evened out too (as a swap is)
+					const t = await evened(await evaluate(cur.entries.map((e, j) => (j === i ? { ...e, repeat: r } : e))), cur, `${label} · ${cur.entries[i].title} x${r}`);
 					if (better(t, cur)) { cur = t; gained = true; }
 				}
 			}
