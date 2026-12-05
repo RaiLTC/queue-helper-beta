@@ -10,6 +10,11 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Suggest simulates far less: each map is simulated a few times per strain zone, and Scan and Suggest share those until a level-up, upgrade or prestige
 - Suggest shows which map it's simulating, and how many plays it simulated or reused
 - Suggest tries the best maps in place of each of your queue's maps, so it finds better queues than before
+- Suggest shows how many simulations failed, when any do
+
+### Fixed
+
+- Scan and Suggest lost the XP of every simulation they kept, so a second run could show 0 XP for your queue and most maps. Simulations kept that way are run again
 
 ## [1.2.5] - 2026-12-03
 

@@ -11,7 +11,7 @@ import type { Mode } from './core/modes/index.js';
 import { LIMITS, type Settings, settingsStore, subOf } from './settings.js';
 import { LIVE_ALLOWED, TEXT } from './text.js';
 import { releaseBackgrounds } from './core/backgrounds.js';
-import { flushCache } from './core/forecast.js';
+import { flushCache, zoneDump } from './core/forecast.js';
 import { exportDebug, flushDebug, loggedCalls, setCallLog, setDebug, watchApi } from './core/debug.js';
 import { runSuggest } from './core/suggest.js';
 import { API_URL, fetchT } from './core/game.js';
@@ -210,6 +210,7 @@ export class QueueHelper extends ReactAddon {
 					},
 					// the API calls logged (Debug → API calls)
 					calls: async () => loggedCalls(),
+					zones: async (args: { all?: boolean }) => zoneDump(Boolean(args.all)),
 				},
 			});
 		} else if (!this.liveOn && this.stopLive) { this.stopLive(); this.stopLive = undefined; }

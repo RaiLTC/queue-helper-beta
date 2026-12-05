@@ -327,7 +327,7 @@ export const TEXT = {
 		noPlaylist: 'This queue isn\'t a saved playlist',
 		name: 'Playlist name',
 		defaultName: 'Queue Helper',
-		cost: (calls: number, reused: number) => `Simulated ${calls.toLocaleString()} · reused ${reused.toLocaleString()}`,
+		cost: (calls: number, reused: number, failed = 0) => `Simulated ${calls.toLocaleString()} · reused ${reused.toLocaleString()}${failed ? ` · ${failed.toLocaleString()} failed` : ''}`,
 	},
 
 	levels: {

@@ -64,7 +64,7 @@ const ZONE_EDGES = { cold: [0, BAR_ZONES[0] / 2], warming: [BAR_ZONES[0] / 2, BA
  *   in the look-ahead); `xpToPeak`: the goal's XP till then; `held`: Playlist kept the zone it started in. A queue beats
  *   another by `tier` (what the mode must have), then by `val` (the XP it then wants)
  * @typedef {{ hours: number, knots: number[], now: { t: number, minutes: number, bar: number, stage: string } }} StrainSetup  what the gauge and graph need
- * @typedef {{ base: Tried, best: Tried, ranked: Ranked[], coolers: Ranked[], row: any, tried: number, cost: { calls: number, reused: number }, strain: StrainSetup, zone: string, holds: boolean, label: string, counted: string[], fresh: boolean }} Suggestion
+ * @typedef {{ base: Tried, best: Tried, ranked: Ranked[], coolers: Ranked[], row: any, tried: number, cost: { calls: number, reused: number, failed: number }, strain: StrainSetup, zone: string, holds: boolean, label: string, counted: string[], fresh: boolean }} Suggestion
  *   `holds`: the mode holds the zone the strain started in (`held` then says if it did); `label`: the playlist the queue
  *   plays (Override playlist writes to it); `counted`: the skills the goal
  *   counted (none: all; Current worked out); `cost`: simulator calls made, and plays answered without one
@@ -98,9 +98,9 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	// forecast stay in: left out, a 6 h forecast gave 24% more XP than with them
 	const ctx = { ...prep.ctx, runs: 1, zoneSamples: Math.min(5, Math.max(1, Math.round(num(runs)) || 1)) };
 	stop();
-	/** Simulator calls made, and plays answered without one (a stored answer or sample). */
-	const cost = { calls: 0, reused: 0 };
-	const tally = (r) => { const fresh = r.plays.filter((p) => p.fresh).length; cost.calls += r.counts().calls; cost.reused += r.plays.length - fresh; };
+	/** Simulator calls made, plays answered without one (a stored answer or sample), and calls that failed for good. */
+	const cost = { calls: 0, reused: 0, failed: 0 };
+	const tally = (r) => { const fresh = r.plays.filter((p) => p.fresh).length, c = r.counts(); cost.calls += c.calls; cost.reused += r.plays.length - fresh; cost.failed += c.failed || 0; };
 	const baseRaw = await forecast(queue, ctx, () => {}, signal);
 	tally(baseRaw);
 	const reuse = { memoryLocal: baseRaw.memoryLocal, memory: baseRaw.memory, triesFrom: baseRaw.triesFrom, calib: baseRaw.calib, medals: baseRaw.medals, recent: baseRaw.recentPlays };

@@ -28,6 +28,8 @@ export const ZONE_SAMPLES = 3;
 /** The zone samples, kept for the session and shared by Scan and Suggest: by character (its levels, upgrades and
  *  prestige: a level-up, upgrade or prestige makes a new one), map, rate, mods, zone and Tries step. */
 const zoneStore = new Map();
+/** Live link (beta): the zone samples whose plays get no XP, with where each sample came from. */
+export const zoneDump = (all = false) => [...zoneStore].filter(([, list]) => all || (list.length && list.every((x) => !Object.values(x.answer.xp || {}).some((v) => num(v) > 0)))).map(([key, list]) => ({ key, samples: list.map((x) => ({ minutes: x.minutes, src: x.src, passed: x.answer.passed, rejected: x.answer.rejected, strained: x.answer.strained_minutes, xp: x.answer.xp })) }));
 const ZONE_KEEP = 20000;
 
 export const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -100,6 +102,10 @@ export const initCache = () => {
       db.close();
       for (const [k, v] of Object.entries(saved.entries || {})) if (v && now - v.at < CACHE_TTL_MS && !map.has(k)) map.set(k, v);
     } catch (_) {}
+    // answers stored before 1.2.64 lost their XP (kept as text, dropped): a pass with no skill at all is one of
+    // those (a real answer has every skill, 0 or not), so it's dropped and asked again
+    for (const [k, v] of map) if (!v || !v.answer || (v.answer.passed !== false && !Object.keys(v.answer.xp || {}).length)) { map.delete(k); cacheDirty = true; }
+    indexKept = null;
     try { if (localStorage.getItem(CACHE_KEY)) { cacheDirty = true; localStorage.removeItem(CACHE_KEY); } } catch (_) {}
   })();
   return cacheLoaded;
@@ -155,7 +161,8 @@ export const cached = (owner, key) => {
 export const remember = (owner, key, answer) => {
   // only what the forecast reads
   const xp = {};
-  for (const [skill, v] of Object.entries(answer.xp || {})) if (typeof v === 'number') xp[skill] = Math.round(v * 10) / 10;
+  // the simulator sends XP as text ("1153"): read as numbers, or every skill would be dropped (a pass worth 0 XP)
+  for (const [skill, v] of Object.entries(answer.xp || {})) { const x = Number(v); if (Number.isFinite(x)) xp[skill] = Math.round(x * 10) / 10; }
   const kept = { passed: answer.passed, strained_minutes: answer.strained_minutes, fail_seconds: answer.fail_seconds, fail_progress: answer.fail_progress, xp };
   const k = `${owner}|${key}`, had = loadCache().has(k);
   loadCache().set(k, { at: Date.now(), answer: kept });
@@ -684,7 +691,7 @@ export async function forecast(queue, ctx, onProgress, token) {
   const plays = [];
   // the bar now: the server's when the scan read it (ctx.nowBar), else from the strain minutes
   const samples = [{ t: 0, minutes: startMinutes, bar: ctx.nowBar ?? barOf(startMinutes, knots) }];
-  if (!loop.length) return { plays, samples, knots, loopSec: 0, loopDrift: 0, loopPlays: 0, memory: {}, memoryLocal: {}, triesFrom: {}, counts: () => ({ calls: 0, fromCache: 0 }) };
+  if (!loop.length) return { plays, samples, knots, loopSec: 0, loopDrift: 0, loopPlays: 0, memory: {}, memoryLocal: {}, triesFrom: {}, counts: () => ({ calls: 0, fromCache: 0, failed: 0 }) };
 
   const mapIds = [...new Set(queue.entries.map(e => e.beatmapId))];
   const genetics = geneticsXpOf(ctx.geneSource ? ctx.geneSource.genetics : row.geneticsJson);
@@ -735,19 +742,19 @@ export async function forecast(queue, ctx, onProgress, token) {
   const askRun = async (asOwner, asSkills, beatmapId, r, m, bucket, playsKey, run) => {
     const key = `${beatmapId}|${r}|${[...m].sort().join('')}|${bucket}|${playsKey}${run ? `|#${run}` : ''}`;
     const kept = cached(asOwner, key);
-    if (kept) { fromCache++; timing.exact++; return { answer: kept, fresh: false }; }
+    if (kept) { fromCache++; timing.exact++; return { answer: kept, fresh: false, src: 'exact' }; }
     // the shared sim cache may have this very play (every official simulation, anyone's), asked with the queue's maps
     const sh = await sharedAnswer(asSkills, num(row.generation) || 1, beatmapId, r, m, bucket, playsKey, mapIds);
-    if (sh) { fromCache++; timing.official++; remember(asOwner, key, sh); return { answer: sh, fresh: false }; }
+    if (sh) { fromCache++; timing.official++; remember(asOwner, key, sh); return { answer: sh, fresh: false, src: 'shared' }; }
     // the official sim add-on may have simulated this very play already
     const off = await officialAnswer(asSkills, num(row.generation) || 1, beatmapId, r, m, bucket, playsKey, run || 0);
-    if (off) { fromCache++; timing.official++; remember(asOwner, key, off); return { answer: off, fresh: false }; }
+    if (off) { fromCache++; timing.official++; remember(asOwner, key, off); return { answer: off, fresh: false, src: 'official' }; }
     if (approxOn) {
       if (!approxIndex) { const t0 = performance.now(); approxIndex = answerIndex(num(row.id)); timing.indexMs += performance.now() - t0; timing.indexBuilds++; }
       const t1 = performance.now();
       const near = nearestAnswer(approxIndex, asOwner, beatmapId, r, m, bucket, playsKey, run || 0);
       timing.nearMs += performance.now() - t1; timing.near++;
-      if (near) { fromCache++; return { answer: near, fresh: false, approx: true }; }
+      if (near) { fromCache++; return { answer: near, fresh: false, approx: true, src: 'near' }; }
     }
     const askKey = `${asOwner}|${key}`;
     const fresh = !asks.has(askKey);
@@ -795,13 +802,13 @@ export async function forecast(queue, ctx, onProgress, token) {
       asks.get(askKey).catch(() => asks.delete(askKey));
     }
     try {
-      return { answer: await asks.get(askKey), fresh };
+      return { answer: await asks.get(askKey), fresh, src: fresh ? 'call' : 'call (shared)' };
     } catch (e) {
       if (runToken.aborted || /stopped/.test(String(e && e.message))) throw e;
       simStats.rejected = (simStats.rejected || 0) + 1;
       if (!approxIndex) approxIndex = answerIndex(num(row.id));
       const near = nearestAnswer(approxIndex, asOwner, beatmapId, r, m, bucket, playsKey, run || 0);
-      return { answer: near ? { ...near, rejected: true } : { passed: true, strained_minutes: 0, xp: {}, rejected: true }, fresh: false, approx: true };
+      return { answer: near ? { ...near, rejected: true } : { passed: true, strained_minutes: 0, xp: {}, rejected: true }, fresh: false, approx: true, src: near ? 'failed → near' : 'failed' };
     }
   };
   /** Ask the simulator about one play, `runs` times, and average the answers. */
@@ -809,7 +816,9 @@ export async function forecast(queue, ctx, onProgress, token) {
   const ask = async (...args) => {
     const got = await Promise.all(Array.from({ length: runs }, (_, i) => askRun(...args, i)));
     if (got.length === 1) return got[0];
-    const answers = got.map(g => g.answer);
+    // a failed run's stand-in (no XP) doesn't drag the others' average down; all failed: the stand-ins as they are
+    const ok = got.filter(g => !g.answer.rejected);
+    const answers = (ok.length ? ok : got).map(g => g.answer);
     const mean = (vals) => vals.reduce((a, b) => a + b, 0) / (vals.length || 1);
     const xp = {};
     for (const sk of new Set(answers.flatMap(a => Object.keys(a.xp || {})))) xp[sk] = mean(answers.map(a => num(a.xp && a.xp[sk])));
@@ -822,7 +831,7 @@ export async function forecast(queue, ctx, onProgress, token) {
       xp,
       rejected: answers.some(a => a.rejected) || undefined,
     };
-    return { answer, fresh: got.some(g => g.fresh), approx: got.some(g => g.approx) };
+    return { answer, fresh: got.some(g => g.fresh), approx: got.some(g => g.approx), src: got.map(g => g.src).join('+') };
   };
   /** The simulator's answer for a play of the queue, and how it was got: `fresh` when this call went to the simulator. */
   const simulateWith = async (entry, minutes, mapPlays, exact = false) => {
@@ -830,8 +839,8 @@ export async function forecast(queue, ctx, onProgress, token) {
     const m = entry.lockedRate === undefined ? mods : (entry.lockedMods || []);
     const bucket = Math.min(STRAIN_CAP, strainStep(minutes));
     const playsKey = exact ? Math.max(0, Math.round(mapPlays)) : playStep(mapPlays);
-    const { answer, fresh, approx } = await ask(owner, skills, entry.beatmapId, r, m, bucket, playsKey);
-    return { answer, fresh, approx, bucket, playsKey };
+    const { answer, fresh, approx, src } = await ask(owner, skills, entry.beatmapId, r, m, bucket, playsKey);
+    return { answer, fresh, approx, bucket, playsKey, src };
   };
   const simulate = async (...args) => (await simulateWith(...args)).answer;
   // Scan: past the warm-up, each map is simulated ZONE_SAMPLES times per strain zone (at the strains it's played at),
@@ -855,14 +864,15 @@ export async function forecast(queue, ctx, onProgress, token) {
       if (!approxIndex) approxIndex = answerIndex(num(row.id));
       for (const c of approxIndex.get(`${entry.beatmapId}|${r}|${[...m].sort().join('')}`) || []) {
         if (list.length >= perZone) break;
-        if (c.own === owner && c.plays === tries && c.bucket >= knots[1] && zoneOf(c.bucket) === zone) list.push({ minutes: c.bucket, answer: c.answer });
+        if (c.own === owner && c.plays === tries && c.bucket >= knots[1] && zoneOf(c.bucket) === zone) list.push({ minutes: c.bucket, answer: c.answer, src: 'stored' });
       }
       zoneStore.set(key, list);
       if (zoneStore.size > ZONE_KEEP) zoneStore.delete(zoneStore.keys().next().value);
     }
     if (list.length < perZone) {
       const got = await simulateWith(entry, minutes, mapPlays);
-      list.push({ minutes, answer: got.answer });
+      // a failed call's stand-in (no XP) is never a sample: kept, it would copy its 0 XP to every later play here
+      if (!got.answer.rejected) list.push({ minutes, answer: got.answer, src: got.src });
       return got;
     }
     const mean = (vals) => vals.reduce((a, b) => a + b, 0) / (vals.length || 1);
@@ -880,7 +890,7 @@ export async function forecast(queue, ctx, onProgress, token) {
       xp,
     };
     timing.sampled++;
-    return { answer, fresh: false, approx: true, bucket: Math.min(STRAIN_CAP, strainStep(minutes)), playsKey: playStep(mapPlays) };
+    return { answer, fresh: false, approx: true, bucket: Math.min(STRAIN_CAP, strainStep(minutes)), playsKey: playStep(mapPlays), src: `sampled (${list.map(x => x.src).join(', ')})` };
   };
 
   // the XP that levels the character up is the real one: calibrate first, on the character's real plays
@@ -939,10 +949,10 @@ export async function forecast(queue, ctx, onProgress, token) {
     let got = null;
     if (reusing) {
       const pp = prior.plays[i];
-      if (pp && pp.ans && sameEntry(prior.entries[pp.entry], entry) && Math.abs(num(pp.before) - before) < 1e-9 && Math.abs(num(pp.tries) - tries) < 1e-9) { got = { answer: pp.ans, fresh: false, approx: pp.approx, bucket: pp.simStrain, playsKey: pp.simTries }; timing.reused++; fromCache++; }
+      if (pp && pp.ans && sameEntry(prior.entries[pp.entry], entry) && Math.abs(num(pp.before) - before) < 1e-9 && Math.abs(num(pp.tries) - tries) < 1e-9) { got = { answer: pp.ans, fresh: false, approx: pp.approx, bucket: pp.simStrain, playsKey: pp.simTries, src: `prior (${pp.src || '?'})` }; timing.reused++; fromCache++; }
       else reusing = false;
     }
-    const { answer, fresh, approx, bucket, playsKey } = got || await sampled(entry, before, tries);
+    const { answer, fresh, approx, bucket, playsKey, src } = got || await sampled(entry, before, tries);
     const recentPlays = recentPlaysOf(recent, entry.beatmapId, nowMs + t * 1000);
     const block = mindblockFactor(recentPlays);
     const r = entry.lockedRate ?? rate;
@@ -973,7 +983,7 @@ export async function forecast(queue, ctx, onProgress, token) {
     // mindblock counts scores, and a fail keeps none (only its Memory progress, playsOf above)
     if (passed) recent.push({ at: nowMs + start * 1000, id: entry.beatmapId });
     if (recent.length > RECENT_LIMIT * 2) recent.splice(0, recent.length - RECENT_LIMIT);
-    plays.push({ entry: at, start, end: t, before, tries, fresh, approx: !!approx, ups, recentPlays, block, simStrain: bucket, simTries: playsKey, failAt: passed ? undefined : num(answer.fail_progress), ans: answer, xp: passed ? answer.xp || {} : {}, strained: passed ? strained : 0, lengthMin: fullSec / 60, minutes: nowMinutes, bar, trend: passed ? warmupTrend(fullSec / 60, strained) : warmupTrend(fullSec / 60, 0), passed });
+    plays.push({ entry: at, start, end: t, before, tries, fresh, approx: !!approx, src, ups, recentPlays, block, simStrain: bucket, simTries: playsKey, failAt: passed ? undefined : num(answer.fail_progress), ans: answer, xp: passed ? answer.xp || {} : {}, strained: passed ? strained : 0, lengthMin: fullSec / 60, minutes: nowMinutes, bar, trend: passed ? warmupTrend(fullSec / 60, strained) : warmupTrend(fullSec / 60, 0), passed });
     samples.push({ t, minutes: nowMinutes, bar });
     onProgress({ ...progress(), t, endSec });
     t += delaySec;
@@ -991,7 +1001,7 @@ export async function forecast(queue, ctx, onProgress, token) {
     timing: { ...timing, simMs: simStats.ms },
     recentPlays: recentAtStart,
     plays, samples, knots, loopSec, loopDrift, loopPlays: loop.length, loopStart: loopFrom ? loopFrom.plays : 0, memory, memoryLocal, triesFrom, calib, medals, genetics, recentStart, recentByMap, simStats, runs,
-    simulate, counts: () => ({ calls, fromCache }), useToken: (t) => { runToken = t; },
+    simulate, counts: () => ({ calls, fromCache, failed: simStats.rejected }), useToken: (t) => { runToken = t; },
     /** A quick update keeps borrowing stored answers through the Speed Jam / Memory curves, then stops. */
     setApprox: (on) => { approxOn = on; },
   };
