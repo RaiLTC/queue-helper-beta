@@ -7,11 +7,11 @@ import { writePlaylist } from '../../core/game.js';
 import { SKILLS } from '../../core/game.js';
 import { type Change, changesOf } from '../../core/changes.js';
 import { CURRENT, type Entry, type Ranked } from '../../core/suggest.js';
-import { LIMITS, type Settings, subOf } from '../../settings.js';
+import { type Settings, subOf } from '../../settings.js';
 import { TEXT } from '../../text.js';
 import { backdrop, useBackground } from '../background.js';
-import { NumberField, Segmented, Switch } from '../components/controls.js';
-import { Icon, Times } from '../components/Icon.js';
+import { Segmented, Switch } from '../components/controls.js';
+import { Icon } from '../components/Icon.js';
 import { Gauge } from '../components/Gauge.js';
 import { StrainBar } from '../components/StrainBar.js';
 import { StrainGraph } from '../components/StrainGraph.js';
@@ -95,7 +95,6 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const sub = useStore(store, (st) => subOf(st.settings));
 	const hours = useStore(store, (st) => st.lookAhead);
 	const diminish = useStore(store, (st) => st.settings.suggestDiminish ?? true);
-	const knee = useStore(store, (st) => st.settings.suggestKnee ?? 2);
 	// balancing applies with two or more skills (Current can be several), not to Deadweight
 	const balanced = mode !== 'dead' && (goals.filter((g) => g !== CURRENT).length > 1 || goals.includes(CURRENT));
 	// each kind's Mode: its options, and the setting it's kept in
@@ -155,9 +154,6 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 				<span className="muted">{T.balance}</span>
 				<Switch label={T.diminish} on={diminish} onChange={(v) => onSettings({ suggestDiminish: v })} />
 				<span>{T.diminish}</span>
-				<span className={diminish ? undefined : 'sg-balance-knee off'}>
-					<NumberField label={T.diminish} value={knee} min={LIMITS.suggestKnee[0]} max={LIMITS.suggestKnee[1]} before={<Times />} decimal onChange={(v) => onSettings({ suggestKnee: v })} />
-				</span>
 			</div>
 			<button type="button" className="btn sg-find" disabled={running} onClick={onSuggest}>{s.status === 'done' ? T.again : T.find}</button>
 		</div>

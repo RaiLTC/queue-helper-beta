@@ -271,7 +271,7 @@ export const TEXT = {
 		goal: 'Goal',
 		balance: 'Balance',
 		diminish: 'Diminishing returns',
-		diminishHelp: 'With two or more skills picked, each skill’s growth counts in full up to this many times your queue’s XP in it, and only a tenth as much past that. So one skill’s big gain can’t make up for the others falling, and every picked skill gets XP. Off: every gain counts in full.',
+		diminishHelp: 'With two or more skills picked, each skill counts by how much of its best possible XP it gets, and the one furthest behind comes first. A skill you already train a lot can get less, so every picked skill gets plenty. Off: each skill grows from your queue’s XP, and none may fall.',
 		diminishOff: 'Pick two or more skills to balance them',
 		allXp: 'Total XP',
 		current: 'Current',

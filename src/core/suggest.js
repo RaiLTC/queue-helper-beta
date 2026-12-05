@@ -38,9 +38,12 @@ const MOVES = 0.05;
 /** Balanced: a skill is measured against your queue's XP in it, or this share of its best map's over the look-ahead
  *  when that's more (a skill your queue hardly trains would otherwise look like a huge gain from any XP at all). */
 const NEW_SKILL_BAR = 0.2;
-/** Balanced: a skill's growth counts in full up to this (×2 your queue's; Suggest's setting, 0 off), and GROWTH_PAST as much past it. */
-const GROWTH_KNEE = 2;
-const GROWTH_PAST = 0.1;
+/** Balanced (Diminishing returns on): each skill's share of the most it could get, combined as a power mean with this
+ *  exponent, so the skill furthest behind counts most (0 would be a geometric mean, lower leans more on the worst one;
+ *  -1 to -4 picked the same queues in tests on real forecasts) */
+const FAIR_P = -2;
+/** A cooler or heater this short (seconds) evens out a swap that tips the strain without taking much of the queue's time. */
+const SHORT_MOVER = 130;
 /** Maps in a built queue besides its cooler. */
 const BUILD_MAPS = 4;
 /** Passes over the repeats (each map's best count changes the strain the others play at). */
@@ -73,13 +76,13 @@ const ZONE_EDGES = { cold: [0, BAR_ZONES[0] / 2], warming: [BAR_ZONES[0] / 2, BA
 /**
  * Finds a better queue.
  * @param {{ api: any, hours: number, runs: number, characterId?: number, playlistId?: number, goals: string[], mode: 'best' | 'new' | 'cool' | 'heat' | 'dead',
- *   sub: 'steady' | 'within' | 'xp' | 'max', knee?: number, signal: AbortSignal, onStep: (s: { step: number, frac: number, text?: string }) => void }} o
+ *   sub: 'steady' | 'within' | 'xp' | 'max', fair?: boolean, signal: AbortSignal, onStep: (s: { step: number, frac: number, text?: string }) => void }} o
  *   `goals`: the skills whose XP counts (none: all XP; CURRENT: the ones your queue trains now). `mode`: 'best' (Playlist), 'new' (New playlist: built from nothing for the goal), 'cool' or 'heat' (into Peak from
  *   above / below), 'dead' (Deadweight). `sub`: the mode's Mode ('steady' / 'within' for Playlist, 'xp' / 'max' for
  *   Cooldown and Warm-up, 'xp' / 'steady' / 'within' for Deadweight and New playlist)
  * @returns {Promise<Suggestion>}
  */
-export async function runSuggest({ api, hours, runs, characterId = 0, playlistId = 0, goals, mode = 'best', sub = mode === 'best' ? 'steady' : 'max', knee = GROWTH_KNEE, signal, onStep }) {
+export async function runSuggest({ api, hours, runs, characterId = 0, playlistId = 0, goals, mode = 'best', sub = mode === 'best' ? 'steady' : 'max', fair = true, signal, onStep }) {
 	// within a step the bar only moves forward: some steps run several rounds (Repeats: each start, the fixes), each
 	// counting from 0
 	let atStep = -1, atFrac = 0;
@@ -113,14 +116,15 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	}
 	// Deadweight counts all XP: it weighs the queue's own maps, whatever the goal
 	const worth = (sk) => (mode === 'dead' || !goals.length || goals.includes(sk) ? 1 : 0);
-	// several skills picked: balanced. Each skill's XP counts as a share of your queue's in it (set once the maps are
-	// ranked), so a skill with small numbers isn't drowned out; the shares then combine as a geometric mean (evaluate)
+	// several skills picked: balanced. Each skill's XP counts as a share (set once the maps are ranked), so a skill with
+	// small numbers isn't drowned out. Diminishing returns on (fair): a share of the most the skill could get (its best
+	// map's XP over the look-ahead), combined as a power mean (FAIR_P), so the skill furthest behind gets XP first, even
+	// at a cost to the others. Off: a share of your queue's XP in it, combined as a geometric mean, no skill falling
 	const balanced = mode !== 'dead' && goals.length > 1;
+	const fairOn = balanced && fair;
 	/** @type {Record<string, number>} */
 	const weight = {};
-	/** Balanced: what a skill's growth (its XP over your queue's) is worth, as a log: in full up to GROWTH_KNEE, a tenth
-	 *  past it; a drop in full. So one skill's ×20 can't pay for the others falling: XP on all of them comes first */
-	const growth = (r) => (!knee || r <= knee ? Math.log(r) : Math.log(knee) + GROWTH_PAST * Math.log(r / knee));
+	const powerMean = (xs, p) => Math.pow(xs.reduce((t, x) => t + Math.pow(x, p), 0) / xs.length, 1 / p);
 	/** @type {Record<string, number> | null} Playlist, balanced: each picked skill's shares in your queue, the least it may keep */
 	let keepSkills = null;
 	// Playlist (and Deadweight's and New playlist's Steady ones) hold the zone the strain is in now
@@ -180,11 +184,11 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		// what the mode must have (more is better), then the XP it wants
 		// balanced: the geometric mean of the shares (each plus a hundredth), so no picked skill is traded away for
 		// another: a skill left behind pulls the whole down, where a sum would let one skill's gain pay for another's loss
-		let tier = 0, val = balanced ? Math.exp(goals.reduce((t, sk) => t + growth((shares[sk] ?? 0) + 0.01), 0) / goals.length) : score;
+		let tier = 0, val = fairOn ? powerMean(goals.map((sk) => (shares[sk] ?? 0) + 1e-4), FAIR_P) : balanced ? Math.exp(goals.reduce((t, sk) => t + Math.log((shares[sk] ?? 0) + 0.01), 0) / goals.length) : score;
 		// holding the zone comes first, but never by giving up most of the XP: a queue under KEEP_XP of yours ranks
 		// below any that keeps it (so Steady fixes a queue by adding maps, not by dropping them all)
 		// Playlist, balanced: no picked skill may fall below your queue's (it improves your queue, not trades it away)
-		const dropsSkill = balanced && !fresh && keepSkills && goals.some((sk) => (shares[sk] ?? 0) < keepSkills[sk] * 0.98);
+		const dropsSkill = balanced && !fair && !fresh && keepSkills && goals.some((sk) => (shares[sk] ?? 0) < keepSkills[sk] * 0.98);
 		if (holds) tier = -(Math.ceil(outSec / 60) + drifting) - (val < floor || dropsSkill ? 1e6 : 0);
 		else if (mode === 'dead' || fresh) tier = 0;
 		else if (sub === 'max') { tier = Number.isFinite(peakAt) ? -Math.ceil(peakAt / 60) : -1e6; val = xpToPeak; }
@@ -269,12 +273,38 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		}
 		return cur === from ? cur : repeats(cur, 6, label);
 	};
+	/** Fair: what a map's play is worth to a queue, each skill's XP weighed by how far behind the skill is there (the power
+	 *  mean's slope: the lower its share, the more it counts). */
+	const worthTo = (q, x) => goals.reduce((t, sk) => t + Math.pow((q.shares?.[sk] ?? 0) + 1e-4, FAIR_P - 1) * (x.perSec[sk] ?? 0) * (weight[sk] ?? 0), 0);
+	/** A swap that gives more but tips the strain out of its zone: evened out with a short cooler (climbing) or heater
+	 *  (sliding), then the best cooler or heater, 1 or 2 plays, so a map that pays well isn't thrown out for the strain
+	 *  alone (step 9 only evens out the queue at the end). Returns the best of what it tried. */
+	const evened = async (t, cur, text) => {
+		if (!holds || t.tier >= cur.tier || t.val <= cur.val) return t;
+		const ids = new Set(t.entries.map(keyOf));
+		const right = (x) => !ids.has(keyOf(x.entry)) && (t.climb > 0 ? x.heat < -MOVES : t.climb < 0 ? x.heat > MOVES : Math.abs(x.heat) > MOVES);
+		const rank = (a, b) => (fairOn ? worthTo(t, b) - worthTo(t, a) : b.rate - a.rate);
+		const short = probes.filter((x) => right(x) && x.sec <= SHORT_MOVER).sort(rank).slice(0, 2);
+		const long = [...coolers, ...heaters].filter((x) => right(x) && !short.includes(x)).sort(rank).slice(0, 1);
+		let got = t;
+		for (const x of [...short, ...long]) {
+			for (let r = 1; r <= 2; r++) {
+				at(6, undefined, `${text} · ${x.entry.title} x${r}`);
+				const u = await evaluate([...t.entries, { ...x.entry, repeat: r }]);
+				if (better(u, got)) got = u;
+				if (u.tier >= cur.tier) break;
+			}
+			if (got.tier >= cur.tier) break;
+		}
+		return got;
+	};
 	/** Step 7's swaps for one queue (see there). */
 	const swaps = async (from, label) => {
 		let cur = from;
-		const pool = ranked.slice(0, TOP_MAPS).map((x) => x.entry);
 		for (let pass = 0; pass < SWAP_PASSES; pass++) {
 			let gained = false;
+			// fair: the maps that help the skills furthest behind in this queue most (their worth changes as the queue does)
+			const pool = (fairOn ? [...probes].sort((a, b) => worthTo(cur, b) - worthTo(cur, a)) : ranked).slice(0, TOP_MAPS).map((x) => x.entry);
 			const n = cur.entries.length;
 			for (let i = 0; i <= n; i++) {
 				for (const [k, c] of pool.entries()) {
@@ -282,7 +312,7 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 					at(6, (pass * (n + 1) * pool.length + i * pool.length + k) / (SWAP_PASSES * (n + 1) * pool.length), `${label} · swap · ${c.title}`);
 					// i < n: map i swapped for c (its repeats kept); i === n: c added at the end
 					const entries = i < n ? cur.entries.map((e, j) => (j === i ? { ...c, repeat: e.repeat } : e)) : [...cur.entries, { ...c, repeat: 1 }];
-					const t = await evaluate(entries);
+					const t = await evened(await evaluate(entries), cur, `${label} · swap · ${c.title}`);
 					if (better(t, cur)) { cur = t; gained = true; }
 				}
 			}
@@ -318,19 +348,18 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		const found = [...(back ? [] : firstMaps), ...library.map((e) => ({ e, from: 'library' }))];
 		await probe(found, 1);
 		stop();
-		// balanced: each skill's bar (your queue's XP in it); then every rate and your queue in shares
+		// balanced: each skill's bar; then every rate and your queue in shares
 		if (balanced) {
-			// against your queue's XP in it, so your queue is 1 in every skill and a playlist's mean is how much they grow
-			// together; a skill your queue hardly trains, against a fifth of its best map's (else any of it would be
-			// worth everything)
+			// fair: the most the skill could get (its best map's XP over the look-ahead). Off: your queue's XP in it, so your
+			// queue is 1 in every skill and a playlist's mean is how much they grow together; a skill your queue hardly
+			// trains, against a fifth of its best map's (else any of it would be worth everything)
 			for (const sk of goals) {
 				const top = Math.max(0, ...probes.map((x) => x.perSec[sk] ?? 0));
-				const bar = Math.max(base.bySkill[sk] ?? 0, top * hours * 3600 * NEW_SKILL_BAR);
+				const bar = fairOn ? top * hours * 3600 : Math.max(base.bySkill[sk] ?? 0, top * hours * 3600 * NEW_SKILL_BAR);
 				weight[sk] = bar > 0 ? 1 / bar : 0;
 			}
-			// a map's rank: its shares a second, each skill's at most GROWTH_KNEE over the look-ahead (as the score caps it)
-			const cap = knee ? knee / (hours * 3600) : Infinity;
-			for (const x of probes) x.rate = goals.reduce((t, sk) => t + Math.min(cap, (x.perSec[sk] ?? 0) * weight[sk]), 0);
+			// a map's rank: its shares a second
+			for (const x of probes) x.rate = goals.reduce((t, sk) => t + (x.perSec[sk] ?? 0) * weight[sk], 0);
 			base = await evaluate(queue.entries);
 			floor = fresh ? 0 : base.val * KEEP_XP;
 			keepSkills = fresh ? null : base.shares;

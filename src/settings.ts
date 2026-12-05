@@ -54,9 +54,9 @@ export type Settings = {
 	suggestDead: 'xp' | 'steady' | 'within',
 	suggestNew: 'steady' | 'within' | 'xp',
 	/** Debug: shown in Settings (unlocked by clicking the version 5 times), and keeping every simulation. */
-	/** Suggest, two or more skills: a skill's growth counts in full up to suggestKnee × your queue's, a tenth past it. */
+	/** Suggest, two or more skills: each skill counted by its share of the most it could get, the one furthest behind
+	 *  first (off: by its growth over your queue's XP, none falling). */
 	suggestDiminish: boolean,
-	suggestKnee: number,
 	debug: boolean,
 	keepSims: boolean,
 	/** Debug, the beta only: the Live link to Claude's local server (core/live.js). */
@@ -114,7 +114,6 @@ export const DEFAULTS: Settings = {
 	suggestDead: 'xp',
 	suggestNew: 'steady',
 	suggestDiminish: true,
-	suggestKnee: 2,
 	debug: false,
 	keepSims: false,
 	live: false,
@@ -139,7 +138,6 @@ export const LIMITS = {
 	fadeOpacity: [10, 90],
 	fadePadding: [0, 200],
 	soundVolume: [0, 100],
-	suggestKnee: [1.1, 20],
 } as const;
 
 export const settingsStore = createSettings<Settings>('queue-helper', DEFAULTS);

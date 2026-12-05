@@ -52,7 +52,7 @@ const untilStopped = <T,>(work: Promise<T>, signal: AbortSignal): Promise<T> => 
 const SWITCH_WAIT_MS = 6000, SWITCH_SETTLE_MS = 1200;
 
 /** A Live link Suggest's settings over the player's. */
-type SuggestOver = { mode?: 'best' | 'new' | 'cool' | 'heat' | 'dead', sub?: 'steady' | 'within' | 'xp' | 'max', goals?: string[], hours?: number, runs?: number, knee?: number };
+type SuggestOver = { mode?: 'best' | 'new' | 'cool' | 'heat' | 'dead', sub?: 'steady' | 'within' | 'xp' | 'max', goals?: string[], hours?: number, runs?: number, fair?: boolean };
 
 export class QueueHelper extends ReactAddon {
 	private readonly store = (() => {
@@ -201,7 +201,7 @@ export class QueueHelper extends ReactAddon {
 					state: async () => { const s = this.store.get(); return { version: this.meta.version, settings: s.settings, lookAhead: s.lookAhead, characters: s.characters, characterId: s.characterId, scan: s.scan, suggest: s.suggest, forecast: s.forecast }; },
 					// a scan, as the Scan button does (the window shows it)
 					scan: async () => { await this.scan(); return this.store.get().forecast; },
-					// a Suggest with these settings over yours (mode, sub, goals, hours, runs, knee); the window shows it
+					// a Suggest with these settings over yours (mode, sub, goals, hours, runs, fair); the window shows it
 					suggest: async (args: SuggestOver) => { await this.suggest(args); return this.store.get().suggest; },
 					// a forecast of a queue (entries; none: the game's) from the strain now, nothing changed
 					forecast: async (args: { entries?: unknown[], hours?: number, runs?: number, zoneSamples?: boolean | number }) => {
@@ -231,7 +231,7 @@ export class QueueHelper extends ReactAddon {
 			const { settings, lookAhead, characterId, playlistId } = store.get();
 			const result = await untilStopped(runSuggest({
 				api: this.api, hours: over.hours ?? lookAhead, runs: over.runs ?? settings.runsPerPlay, characterId, playlistId,
-				goals: over.goals ?? (Array.isArray(settings.suggestGoals) ? settings.suggestGoals : []), mode: over.mode ?? settings.suggestMode ?? 'best', sub: over.sub ?? subOf(settings), knee: over.knee ?? (settings.suggestDiminish === false ? 0 : settings.suggestKnee ?? 2), signal: controller.signal,
+				goals: over.goals ?? (Array.isArray(settings.suggestGoals) ? settings.suggestGoals : []), mode: over.mode ?? settings.suggestMode ?? 'best', sub: over.sub ?? subOf(settings), fair: over.fair ?? settings.suggestDiminish !== false, signal: controller.signal,
 				onStep: ({ step, frac, text }) => { if (this.suggesting === controller) store.set({ suggest: { status: 'running', step, frac, text } }); },
 			}), controller.signal);
 			store.set({ suggest: { status: 'done', result, at: Date.now() } });
