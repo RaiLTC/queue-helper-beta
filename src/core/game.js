@@ -268,7 +268,7 @@ export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods =
   if (officialFor) {
     const ask = scored.filter((m) => m.real === undefined);
     let found = new Map();
-    try { found = await officialFor(ask.map((m) => m.id), timesPlayed); } catch (_) {}
+    try { found = await officialFor(ask.map((m) => m.id), timesPlayed, rate); } catch (_) {}
     for (const m of ask) {
       const p = found.get(`${m.id}@${rate}`);
       if (!p || !p.passed) continue;
@@ -281,7 +281,7 @@ export async function libraryMaps(row, skipIds, { goal = 'all', rate = 1, mods =
   if (peersFor) {
     const ask = scored.filter((m) => m.real === undefined && m.peer === undefined).sort((a, b) => b.score - a.score).slice(0, PEER_LOOKUP);
     let peers = new Map();
-    try { peers = await peersFor(ask.map((m) => m.id), timesPlayed); } catch (_) {}
+    try { peers = await peersFor(ask.map((m) => m.id), timesPlayed, rate); } catch (_) {}
     for (const m of ask) {
       const p = peers.get(`${m.id}@${rate}`);
       if (!p) continue;

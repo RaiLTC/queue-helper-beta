@@ -13,6 +13,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Suggest shows how many simulations failed, when any do
 - Suggest with two or more skills gives each one plenty of XP: the skill furthest behind its best comes first, even if a skill you already train a lot gets less. Diminishing returns is now just on or off
 - Suggest keeps a map that pays well but tips your strain, by adding a short map that evens it out
+- Suggest tries new maps at your slowest and fastest rates too, not only at your current one
 
 ### Fixed
 

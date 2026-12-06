@@ -14,7 +14,7 @@
 // a few times per strain zone, as many as the runs setting, and kept until a level-up, upgrade or prestige). So a map
 // costs a few calls per zone and level once, and every queue after that is free.
 
-import { SKILLS, allowedRate, historyMaps, libraryMaps, num, queueKey, rateAllowed } from './game.js';
+import { SKILLS, allowedRate, historyMaps, libraryMaps, num, queueKey, rateAllowed, rateRange } from './game.js';
 import { forecast, knownMaps, officialLibraryFor, ownerOf, saveCache, sharedPlaysFor } from './forecast.js';
 import { gainsOf, prepareScan } from './scan.js';
 import { BAR_ZONES, stageOf } from './rules/fatigue.js';
@@ -29,6 +29,8 @@ const MAX_REPEAT = 4;
 /** Top performers taken for each goal skill (or all XP); going back takes the next ones, at most MAX_BACK times. */
 const TOP_MAPS = 25;
 const MAX_BACK = 2;
+/** Of each rate tried, at least this many maps are kept among the TOP_MAPS for a goal (the rest go by known XP a minute). */
+const RATE_MIN = 3;
 /** Coolers and heaters kept for balancing. */
 const MOVERS = 5;
 /** Passes of swaps over a queue (each gain changes what the others are worth). */
@@ -213,8 +215,13 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	const known = knownMaps(ownerOf(row));
 	const now = Object.fromEntries(SKILLS.map((s) => [s, { level: Math.floor(num(row[s])), xp: num(row[`${s}XP`]), lifetime_xp: num(row[`${s}LifetimeXp`]),
 		prestige: num(row[`${s}Prestige`]), upgrades: num(row[`${s}Upgrades`]), overdrive: num(row[`${s}Overdrive`]) }]));
-	const peersFor = (ids, playsOf) => sharedPlaysFor(now, num(row.generation) || 1, ctx.mods, prep.startMinutes, ids, [num(ctx.rate) || 1], playsOf);
-	const officialFor = (ids, playsOf) => officialLibraryFor(now, num(row.generation) || 1, ctx.mods, prep.startMinutes, ids, [num(ctx.rate) || 1], playsOf);
+	const peersFor = (ids, playsOf, r = num(ctx.rate) || 1) => sharedPlaysFor(now, num(row.generation) || 1, ctx.mods, prep.startMinutes, ids, [r], playsOf);
+	const officialFor = (ids, playsOf, r = num(ctx.rate) || 1) => officialLibraryFor(now, num(row.generation) || 1, ctx.mods, prep.startMinutes, ids, [r], playsOf);
+	// the rates new maps are tried at: yours, the slowest and fastest you can play, and halfway each way (a map can pay a
+	// skill far more slowed down or sped up: the official sim picks a rate for every map)
+	const baseRate = allowedRate(num(ctx.rate) || 1, row);
+	const { lo: rateLo, hi: rateHi } = rateRange(row);
+	const rates = [...new Set([baseRate, rateLo, rateHi, allowedRate((rateLo + baseRate) / 2, row), allowedRate((baseRate + rateHi) / 2, row)])];
 	// a queue map at a rate you can't play (since a Speed prestige): offered at the nearest one you can
 	const playable = (e) => (e.lockedRate !== undefined && !rateAllowed(e.lockedRate, row) ? { ...e, lockedRate: allowedRate(e.lockedRate, row) } : e);
 	const own = queue.entries.some((e) => playable(e) !== e) ? await evaluate(queue.entries.map(playable)) : base;
@@ -343,8 +350,14 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		at(1);
 		const library = [];
 		for (const g of mode === 'dead' ? [] : goals.length ? goals : ['all']) {
-			const got = await libraryMaps(row, skip, { goal: g, rate: num(ctx.rate) || 1, mods: ctx.mods, limit: TOP_MAPS, offset: back * TOP_MAPS, known, peersFor, officialFor }).catch(() => []);
-			for (const e of got) if (!library.some((x) => x.beatmapId === e.beatmapId)) library.push(e);
+			// each rate's best; then RATE_MIN of every rate, and the rest by the XP a minute known for them (simulated or other
+			// players'), so a map pays its way at whatever rate it's best
+			const byRate = [];
+			for (const r of rates) byRate.push(await libraryMaps(row, skip, { goal: g, rate: r, mods: ctx.mods, limit: TOP_MAPS, offset: back * TOP_MAPS, known, peersFor, officialFor }).catch(() => []));
+			const picked = byRate.flatMap((list) => list.slice(0, RATE_MIN));
+			const rest = byRate.flatMap((list) => list.slice(RATE_MIN)).sort((a, b) => num(b.history?.perMin) - num(a.history?.perMin));
+			const got = [...picked, ...rest].slice(0, Math.max(TOP_MAPS, picked.length));
+			for (const e of got) if (!library.some((x) => keyOf(x) === keyOf(e))) library.push(e);
 		}
 		const found = [...(back ? [] : firstMaps), ...library.map((e) => ({ e, from: 'library' }))];
 		await probe(found, 1);
