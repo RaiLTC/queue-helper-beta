@@ -98,6 +98,7 @@ export async function forecastOf({ api, hours, runs, characterId = 0, playlistId
 	return {
 		entries: queue.entries, hours, ms: Math.round(performance.now() - t0), nowBar: prep.nowBar, startMinutes: prep.startMinutes, knots: prep.knots,
 		xp: Object.values(bySkill).reduce((t, v) => t + v, 0), bySkill, counts: r.counts(), timing: r.timing,
+		calib: r.calib && { plays: r.calib.plays, factors: r.calib.factors, n: r.calib.n, ignored: r.calib.ignored, skipped: [r.calib.skippedRates || 0, r.calib.skippedRejected || 0] }, medals: r.medals,
 		plays: r.plays.map((p) => ({ src: p.src, map: queue.entries[p.entry].beatmapId, start: Math.round(p.start), end: Math.round(p.end), before: p.before, minutes: p.minutes, bar: p.bar, passed: p.passed, fresh: p.fresh, approx: p.approx, block: p.block, ups: p.ups, xp: SKILLS.reduce((t, sk) => t + gain(p, sk), 0) })),
 	};
 }

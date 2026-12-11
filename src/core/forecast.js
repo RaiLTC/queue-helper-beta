@@ -552,12 +552,17 @@ export const CALIBRATE_PLAYS = SETTINGS.calibrationPlays;
 /** A factor past these is more likely a bad comparison than a real bonus: shown, not applied. Consistency's runs to
  *  about 100: the simulator plays without the character's gene perks and gives it far less than the server does. */
 export const FACTOR_MIN = 0.5, FACTOR_MAX = 200;
-/** A skill's bonus over the simulator's XP: what its real plays gave, when enough of them agree (the simulator can be
- *  far off for a skill, as it plays without gene perks); else the server's medal multiplier; else what was learned. */
+/** Real plays a skill's learned bonus needs before it replaces the medals, and how far from them it must be: closer,
+ *  the medals (exact) win over a few noisy plays. */
+export const LEARNED_PLAYS = 5, LEARNED_GAP = 0.15;
+/** A skill's bonus over the simulator's XP: what its real plays gave, when enough of them show the medals are off (the
+ *  simulator can be far off for a skill, as it plays without gene perks); else the server's medal multiplier; else
+ *  what was learned. Plays vary too much (a miss halves Consistency) to ask that they agree. */
 export const bonusFrom = (medals, calib, sk) => {
-  const learned = calib && calib.factors[sk] > 0 ? calib.factors[sk] : 0;
-  if (learned && (calib.conf[sk] === 'good' || calib.conf[sk] === 'fair')) return learned;
-  return medals && medals.ok ? medals.multiplier : learned || 1;
+  const learned = calib && calib.factors[sk] > 0 && !(sk === 'speedjam' || sk === 'memory') ? calib.factors[sk] : 0;
+  if (!(medals && medals.ok)) return learned || (calib && calib.factors[sk] > 0 ? calib.factors[sk] : 1);
+  const m = medals.multiplier;
+  return learned && num(calib.n[sk]) >= LEARNED_PLAYS && Math.abs(learned / m - 1) > LEARNED_GAP ? learned : m;
 };
 /** `minus` XP taken back off `xp` into `level`. */
 export const levelBack = (level, xp, minus) => {
