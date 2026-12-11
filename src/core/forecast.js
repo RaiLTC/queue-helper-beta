@@ -549,8 +549,16 @@ export async function svCurves(queue, r, count, token, onProgress) {
  *  back from now by the XP earned since), and what it really earned is set against that. The strain a
  *  play was made at is not stored, so it is simulated at now's. */
 export const CALIBRATE_PLAYS = SETTINGS.calibrationPlays;
-/** A factor past these is more likely a bad comparison than a real bonus: shown, not applied. */
-export const FACTOR_MIN = 0.5, FACTOR_MAX = 50;
+/** A factor past these is more likely a bad comparison than a real bonus: shown, not applied. Consistency's runs to
+ *  about 100: the simulator plays without the character's gene perks and gives it far less than the server does. */
+export const FACTOR_MIN = 0.5, FACTOR_MAX = 200;
+/** A skill's bonus over the simulator's XP: what its real plays gave, when enough of them agree (the simulator can be
+ *  far off for a skill, as it plays without gene perks); else the server's medal multiplier; else what was learned. */
+export const bonusFrom = (medals, calib, sk) => {
+  const learned = calib && calib.factors[sk] > 0 ? calib.factors[sk] : 0;
+  if (learned && (calib.conf[sk] === 'good' || calib.conf[sk] === 'fair')) return learned;
+  return medals && medals.ok ? medals.multiplier : learned || 1;
+};
 /** `minus` XP taken back off `xp` into `level`. */
 export const levelBack = (level, xp, minus) => {
   while (minus > xp && level > 0) { minus -= xp; level--; xp = xpForLevel(level); }
@@ -895,10 +903,9 @@ export async function forecast(queue, ctx, onProgress, token) {
 
   // the XP that levels the character up is the real one: calibrate first, on the character's real plays
   // medals from the server; when it can't be reached, each skill's bonus as learned from the real plays (calibration).
-  // A scan with the server's multiplier needs no calibration (its simulations of past plays only stood in for it)
+  // The medals alone miss what the simulator gets wrong for a skill, so every scan calibrates; Suggest reuses it
   const medals = reuse && reuse.medals ? reuse.medals : await medalsOf(row);
-  const noCalib = { plays: 0, factors: {}, real: {}, sim: {}, n: {}, low: {}, high: {}, conf: {}, ignored: {}, detail: [] };
-  const calib = reuse && reuse.calib ? reuse.calib : ctx.zoneSamples && medals.ok ? noCalib : await calibrate(row, queue, {
+  const calib = reuse && reuse.calib ? reuse.calib : await calibrate(row, queue, {
     startMinutes,
     rate,
     // a real play's Tries then: this computer's count then, moved by how far the server's is from it now
@@ -915,7 +922,7 @@ export async function forecast(queue, ctx, onProgress, token) {
     },
     stopped: () => runToken.aborted,
   });
-  const bonusOf = (sk) => (medals.ok ? medals.multiplier : calib.factors[sk] > 0 ? calib.factors[sk] : 1) * genetics[sk].total;
+  const bonusOf = (sk) => bonusFrom(medals, calib, sk) * genetics[sk].total;
   // a failed play earns nothing (the server stores a fail before any XP, play.ts)
   const gainOf = (answer, sk, block) => (answer.passed === false ? 0 : num(answer.xp && answer.xp[sk]) * (MINDBLOCK.has(sk) ? block : 1) * bonusOf(sk));
   // mindblock's count: the last 50 plays within a day, then the forecast's own plays

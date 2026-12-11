@@ -1,7 +1,7 @@
 // A scan: reads the character and the queue, runs the forecast, and returns what the Overview shows.
 // No DOM: everything here can run in a test.
 
-import { forecast, initCache, localPlaysOf, saveCache } from './forecast.js';
+import { bonusFrom, forecast, initCache, localPlaysOf, saveCache } from './forecast.js';
 import { MODES } from './modes/index.js';
 import { MINDBLOCK, SKILLS, gameRows, geneticsFor, isLnMap, mapNames, num, playlistQueue, queueKey, readQueue, serverProfile, setting } from './game.js';
 import { barKnots, barOf, restedFatigue, stageOf } from './rules/fatigue.js';
@@ -182,12 +182,12 @@ export async function runScan({ api, hours, runs, quick = false, characterId = 0
 
 /** Speed Jam and Memory rise and fall with a map's Tries, so an average of past plays says nothing about the next. */
 /**
- * Each play's XP for a skill as the server counts it: the simulator's, with mindblock, then medals (or what calibration
- * learned), genetics, and LN Specialist on LN maps (which maps are LN comes from the game's catalog).
+ * Each play's XP for a skill as the server counts it: the simulator's, with mindblock, then what the real plays gave
+ * over it (or the medals), genetics, and LN Specialist on LN maps (which maps are LN comes from the game's catalog).
  * @returns {Promise<(p: any, sk: string) => number>}
  */
 export async function gainsOf(result, queue) {
-	const bonusOf = (sk) => (result.medals.ok ? result.medals.multiplier : result.calib.factors[sk] > 0 ? result.calib.factors[sk] : 1)
+	const bonusOf = (sk) => bonusFrom(result.medals, result.calib, sk)
 		* (result.genetics[sk] ? result.genetics[sk].total : 1);
 	await mapNames();
 	const lnBonus = (p, sk) => {
