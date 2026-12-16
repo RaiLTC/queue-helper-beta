@@ -22,7 +22,7 @@
     "release": "oss-idle-addon release",
     "typecheck": "npm run changelog && tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "node --test test/",
+    "test": "node --test",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
     "changelog": "node scripts/changelog.mjs"
   },
