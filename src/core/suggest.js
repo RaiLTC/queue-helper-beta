@@ -237,6 +237,9 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	/** @type {Ranked[]} every map simulated so far: one play of it at the strain now */
 	const probes = [];
 	const probed = new Set();
+	/** Maps whose play fails: never suggested. A failed play adds no strain and ends early, so it would look like the
+	 *  best cooler there is (unplayable 10* maps were kept to hold Peak) */
+	const failing = new Set();
 	/** One play of each map at the strain now (from the stored answers or samples when there are, else simulated at
 	 *  your levels): its XP a second and how it moves the strain a minute. `step`: the progress step it shows under. */
 	const probe = async (list, step) => {
@@ -247,6 +250,7 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 			const one = await evaluate([{ ...e, repeat: 1 }], { past: 1, span: Math.max(0.02, (num(e.lengthSec) / (num(e.lockedRate) || num(ctx.rate) || 1) + ctx.delaySec + 5) / 3600) });
 			const p = one.r.plays[0];
 			if (!p) continue;
+			if (p.passed === false) { failing.add(keyOf(e)); continue; }
 			const sec = num(p.lengthMin) * 60 + ctx.delaySec;
 			const gain = await gainsOf(one.r, { ...queue, entries: [e] });
 			const goalXp = SKILLS.reduce((t, sk) => t + gain(p, sk) * worth(sk), 0);
@@ -370,6 +374,8 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 		const found = [...(back ? [] : firstMaps), ...library.map((e) => ({ e, from: 'library' }))];
 		await probe(found, 1);
 		stop();
+		// the queue the steps start from, without the maps you fail (they show as dropped)
+		if (!back && best.entries.some((e) => failing.has(keyOf(e))) && best.entries.some((e) => !failing.has(keyOf(e)))) best = await evaluate(best.entries.filter((e) => !failing.has(keyOf(e))));
 		// balanced: each skill's bar; then every rate and your queue in shares
 		if (balanced) {
 			// fair: the most the skill could get (its best map's XP over the look-ahead). Off: your queue's XP in it, so your

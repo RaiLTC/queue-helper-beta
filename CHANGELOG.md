@@ -20,6 +20,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Suggest with two or more skills could never change your queue
+- Suggest could keep or add maps you can't pass, since a failed play cools you down
 - Scan and Suggest lost the XP of every simulation they kept, so a second run could show 0 XP for your queue and most maps. Simulations kept that way are run again
 
 ## [1.2.5] - 2026-12-03
