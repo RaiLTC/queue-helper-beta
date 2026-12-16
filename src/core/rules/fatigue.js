@@ -110,6 +110,15 @@ export const barOf = (minutes, knots) => {
   return lerp(at[i - 1], at[i], Math.min(1, Math.max(0, t)));
 };
 
+/** The strained minutes where the bar reads `bar`: barOf the other way. */
+export const minutesOfBar = (bar, knots) => {
+  const at = [0, ...BAR_ZONES, 1];
+  let i = 1;
+  while (i < at.length - 1 && bar > at[i]) i++;
+  const t = (Math.min(1, Math.max(0, bar)) - at[i - 1]) / (at[i] - at[i - 1]);
+  return lerp(knots[i - 1], knots[i], Math.min(1, Math.max(0, t)));
+};
+
 export const playedStrain = (minutes, strained, genes = {}) => {
   const rate = STRAIN_RATE * (1 - (genes.strainRate ?? 0));
   return minutes > 0 ? minutes * lerp(-1, rate, ease(strained / minutes, LIGHT_SHARE, 1)) : 0;

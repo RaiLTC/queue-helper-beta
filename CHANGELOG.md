@@ -15,6 +15,7 @@ All notable changes to Queue Helper. The format follows [Keep a Changelog](https
 - Suggest keeps a map that pays well but tips your strain, by adding a short map that evens it out
 - Suggest tries new maps at your slowest and fastest rates too, not only at your current one
 - Scan and Suggest learn each skill's XP from your real plays when the simulator is far off, as it is for Consistency and Release
+- Suggest can plan your queue as if your strain were Fatigued, Past Peak, Peak or Cold, with Strain: Assume
 
 ### Fixed
 

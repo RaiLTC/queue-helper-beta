@@ -52,7 +52,7 @@ const untilStopped = <T,>(work: Promise<T>, signal: AbortSignal): Promise<T> => 
 const SWITCH_WAIT_MS = 6000, SWITCH_SETTLE_MS = 1200;
 
 /** A Live link Suggest's settings over the player's. */
-type SuggestOver = { mode?: 'best' | 'new' | 'cool' | 'heat' | 'dead', sub?: 'steady' | 'within' | 'xp' | 'max', goals?: string[], hours?: number, runs?: number, fair?: boolean };
+type SuggestOver = { mode?: 'best' | 'new' | 'cool' | 'heat' | 'dead', sub?: 'steady' | 'within' | 'xp' | 'max', goals?: string[], hours?: number, runs?: number, fair?: boolean, assume?: Settings['suggestAssume'] };
 
 export class QueueHelper extends ReactAddon {
 	private readonly store = (() => {
@@ -231,7 +231,7 @@ export class QueueHelper extends ReactAddon {
 			const { settings, lookAhead, characterId, playlistId } = store.get();
 			const result = await untilStopped(runSuggest({
 				api: this.api, hours: over.hours ?? lookAhead, runs: over.runs ?? settings.runsPerPlay, characterId, playlistId,
-				goals: over.goals ?? (Array.isArray(settings.suggestGoals) ? settings.suggestGoals : []), mode: over.mode ?? settings.suggestMode ?? 'best', sub: over.sub ?? subOf(settings), fair: over.fair ?? settings.suggestDiminish !== false, signal: controller.signal,
+				goals: over.goals ?? (Array.isArray(settings.suggestGoals) ? settings.suggestGoals : []), mode: over.mode ?? settings.suggestMode ?? 'best', sub: over.sub ?? subOf(settings), fair: over.fair ?? settings.suggestDiminish !== false, assume: over.assume ?? settings.suggestAssume ?? 'none', signal: controller.signal,
 				onStep: ({ step, frac, text }) => { if (this.suggesting === controller) store.set({ suggest: { status: 'running', step, frac, text } }); },
 			}), controller.signal);
 			store.set({ suggest: { status: 'done', result, at: Date.now() } });

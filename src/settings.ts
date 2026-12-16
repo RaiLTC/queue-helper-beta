@@ -57,6 +57,8 @@ export type Settings = {
 	/** Suggest, two or more skills: each skill counted by its share of the most it could get, the one furthest behind
 	 *  first (off: by its growth over your queue's XP, none falling). */
 	suggestDiminish: boolean,
+	/** Suggest: the strain zone a queue is planned from, as if it started in its middle (none: the strain now). */
+	suggestAssume: 'none' | 'fatigued' | 'pushing' | 'peak' | 'cold',
 	debug: boolean,
 	keepSims: boolean,
 	/** Debug, the beta only: the Live link to Claude's local server (core/live.js). */
@@ -114,6 +116,7 @@ export const DEFAULTS: Settings = {
 	suggestDead: 'xp',
 	suggestNew: 'steady',
 	suggestDiminish: true,
+	suggestAssume: 'none',
 	debug: false,
 	keepSims: false,
 	live: false,

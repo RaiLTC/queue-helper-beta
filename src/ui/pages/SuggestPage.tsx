@@ -95,6 +95,9 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const sub = useStore(store, (st) => subOf(st.settings));
 	const hours = useStore(store, (st) => st.lookAhead);
 	const diminish = useStore(store, (st) => st.settings.suggestDiminish ?? true);
+	const assume = useStore(store, (st) => st.settings.suggestAssume ?? 'none');
+	// Cooldown and Warm-up are about getting to Peak from your strain now
+	const fromNow = mode === 'cool' || mode === 'heat';
 	// balancing applies with two or more skills (Current can be several), not to Deadweight
 	const balanced = mode !== 'dead' && (goals.filter((g) => g !== CURRENT).length > 1 || goals.includes(CURRENT));
 	// each kind's Mode: its options, and the setting it's kept in
@@ -154,6 +157,15 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 				<span className="muted">{T.balance}</span>
 				<Switch label={T.diminish} on={diminish} onChange={(v) => onSettings({ suggestDiminish: v })} />
 				<span>{T.diminish}</span>
+			</div>
+			{/* the zone the queue is planned from (None: the strain now) */}
+			<div className={fromNow ? 'sg-balance off' : 'sg-balance'} title={fromNow ? T.assumeOff : T.assumeHelp} aria-disabled={fromNow}>
+				<span className="muted">{T.strain}</span>
+				<span className="sg-field"><span>{T.assume}</span>
+					<select aria-label={T.strain} value={assume} disabled={running || fromNow} onChange={(e) => onSettings({ suggestAssume: e.currentTarget.value as Settings['suggestAssume'] })}>
+						{(['fatigued', 'pushing', 'peak', 'cold', 'none'] as const).map((z) => <option key={z} value={z}>{T.assumes[z]}</option>)}
+					</select>
+				</span>
 			</div>
 			<button type="button" className="btn sg-find" disabled={running} onClick={onSuggest}>{s.status === 'done' ? T.again : T.find}</button>
 		</div>

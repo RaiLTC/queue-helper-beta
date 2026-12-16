@@ -17,7 +17,7 @@
 import { SKILLS, allowedRate, historyMaps, libraryMaps, num, queueKey, rateAllowed, rateRange } from './game.js';
 import { forecast, knownMaps, officialLibraryFor, ownerOf, saveCache, sharedPlaysFor } from './forecast.js';
 import { gainsOf, prepareScan } from './scan.js';
-import { BAR_ZONES, stageOf } from './rules/fatigue.js';
+import { BAR_ZONES, minutesOfBar, stageOf } from './rules/fatigue.js';
 
 /** The steps, in order, as the progress bar shows them. */
 export const STEPS = ['read', 'maps', 'coolers', 'heaters', 'rank', 'repeats', 'deadweight', 'forecast', 'balance', 'order', 'final'];
@@ -58,6 +58,8 @@ const STEADY_PAST = 1.25;
  *  counts as out (the bar, 0 to 1). */
 const STEADY_HOURS = 24;
 const EDGE = 0.02;
+/** Strain, Assume: where on the bar each zone's middle is (Cold: the cold half below Warming). */
+const ASSUME_BAR = { cold: BAR_ZONES[0] / 4, peak: (BAR_ZONES[0] + BAR_ZONES[1]) / 2, pushing: (BAR_ZONES[1] + BAR_ZONES[2]) / 2, fatigued: (BAR_ZONES[2] + 1) / 2 };
 /** Each zone's bar range (rules/fatigue.js stageOf). */
 const ZONE_EDGES = { cold: [0, BAR_ZONES[0] / 2], warming: [BAR_ZONES[0] / 2, BAR_ZONES[0]], peak: [BAR_ZONES[0], BAR_ZONES[1]], pushing: [BAR_ZONES[1], BAR_ZONES[2]], fatigued: [BAR_ZONES[2], 1] };
 
@@ -78,13 +80,13 @@ const ZONE_EDGES = { cold: [0, BAR_ZONES[0] / 2], warming: [BAR_ZONES[0] / 2, BA
 /**
  * Finds a better queue.
  * @param {{ api: any, hours: number, runs: number, characterId?: number, playlistId?: number, goals: string[], mode: 'best' | 'new' | 'cool' | 'heat' | 'dead',
- *   sub: 'steady' | 'within' | 'xp' | 'max', fair?: boolean, signal: AbortSignal, onStep: (s: { step: number, frac: number, text?: string }) => void }} o
+ *   sub: 'steady' | 'within' | 'xp' | 'max', fair?: boolean, assume?: 'none' | 'fatigued' | 'pushing' | 'peak' | 'cold', signal: AbortSignal, onStep: (s: { step: number, frac: number, text?: string }) => void }} o
  *   `goals`: the skills whose XP counts (none: all XP; CURRENT: the ones your queue trains now). `mode`: 'best' (Playlist), 'new' (New playlist: built from nothing for the goal), 'cool' or 'heat' (into Peak from
  *   above / below), 'dead' (Deadweight). `sub`: the mode's Mode ('steady' / 'within' for Playlist, 'xp' / 'max' for
  *   Cooldown and Warm-up, 'xp' / 'steady' / 'within' for Deadweight and New playlist)
  * @returns {Promise<Suggestion>}
  */
-export async function runSuggest({ api, hours, runs, characterId = 0, playlistId = 0, goals, mode = 'best', sub = mode === 'best' ? 'steady' : 'max', fair = true, signal, onStep }) {
+export async function runSuggest({ api, hours, runs, characterId = 0, playlistId = 0, goals, mode = 'best', sub = mode === 'best' ? 'steady' : 'max', fair = true, assume = 'none', signal, onStep }) {
 	// within a step the bar only moves forward: some steps run several rounds (Repeats: each start, the fixes), each
 	// counting from 0
 	let atStep = -1, atFrac = 0;
@@ -99,6 +101,12 @@ export async function runSuggest({ api, hours, runs, characterId = 0, playlistId
 	at(0);
 	const prep = await prepareScan({ api, hours, runs, quick: true, characterId, playlistId, onProgress: () => {} });
 	const { row, queue } = prep;
+	// Strain, Assume: plan from the middle of a zone, not the strain now (Cooldown and Warm-up start from now)
+	if (ASSUME_BAR[assume] !== undefined && mode !== 'cool' && mode !== 'heat') {
+		prep.nowBar = ASSUME_BAR[assume];
+		prep.startMinutes = minutesOfBar(prep.nowBar, prep.knots);
+		prep.ctx = { ...prep.ctx, startMinutes: prep.startMinutes, nowBar: prep.nowBar };
+	}
 	// every forecast from the zone samples, as many a zone as the runs setting (each one run). Level-ups inside a
 	// forecast stay in: left out, a 6 h forecast gave 24% more XP than with them
 	const ctx = { ...prep.ctx, runs: 1, zoneSamples: Math.min(5, Math.max(1, Math.round(num(runs)) || 1)) };
