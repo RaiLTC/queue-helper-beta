@@ -172,6 +172,7 @@ export const SettingsPage = ({ store, onChange, onExport }: { store: Store, onCh
 			<div className="card list">
 				<Row label={T.display}><Segmented label={T.display} value={s.strainDisplay} options={Object.entries(T.displayOptions) as [Settings['strainDisplay'], string][]} onChange={(v) => onChange({ strainDisplay: v })} /></Row>
 				<Row label={T.proportions} description={T.proportionsHelp}><Segmented label={T.proportions} value={s.proportions} options={Object.entries(T.proportionsOptions) as [Settings['proportions'], string][]} onChange={(v) => onChange({ proportions: v })} /></Row>
+				<Row label={T.skillIcons} description={T.skillIconsHelp}><Switch label={T.skillIcons} on={s.skillIcons} onChange={(v) => onChange({ skillIcons: v })} /></Row>
 				<Row label={T.accent} description={T.accentHelp}><Swatches value={s.accent} custom={s.customAccent} onPick={(id) => onChange({ accent: id })} /></Row>
 				{s.accent === 'custom' && (
 					<Row label={T.customColour} sub>

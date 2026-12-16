@@ -35,6 +35,8 @@ export type Settings = {
 	mapBackgrounds: boolean,
 	/** XP numbers in their tier's colour (fire from 10M). */
 	xpColors: boolean,
+	/** Each skill's icon in its colour; off: a small dot in its colour. */
+	skillIcons: boolean,
 	/** The stage you're in as weather behind the gauge or the bar (snow when Cold, embers when Pushing, ...). */
 	/** Sounds: on or off, how loud (%), and which: the window's buttons, switches and tabs, and the scan starting, done or failing. */
 	sounds: boolean,
@@ -103,6 +105,7 @@ export const DEFAULTS: Settings = {
 	closeAnimation: 'fade',
 	mapBackgrounds: true,
 	xpColors: true,
+	skillIcons: true,
 	sounds: true,
 	soundVolume: 40,
 	soundClicks: true,

@@ -95,6 +95,8 @@ export const TEXT = {
 		displayOptions: { gauge: 'Gauge', bar: 'Bar' },
 		proportions: 'Proportions',
 		proportionsHelp: 'To scale grows Peak with Stamina upgrades',
+		skillIcons: 'Skill icons',
+		skillIconsHelp: "Off: a dot in each skill's colour",
 		proportionsOptions: { even: 'Even', balanced: 'Balanced', scale: 'To scale' },
 		accent: 'Accent colour',
 		accentHelp: 'Buttons and highlights',

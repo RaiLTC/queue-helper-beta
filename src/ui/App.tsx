@@ -181,7 +181,7 @@ export const App = ({ store, version, onScan, onStop, onClose, onCharacter, onFo
 	// each animation or effect the player turned off gets a class that stops just that (styles.css, StageFx.css)
 	const classes = ['window', (!opened || small7k) && 'compact', settings.fade && fadeState === 'armed' && 'fade', !near && 'away', closing && 'closing', closing && `close-${closing}`, padPreview && 'pad-preview', !settings.animations && 'still', passThrough !== null && 'passing',
 		!settings.animPages && 'no-pages', !settings.animCharts && 'no-charts', !settings.animControls && 'no-controls',
-		!settings.stageParticles && 'no-particles', !settings.stageGlow && 'no-glow', !settings.xpColors && 'no-xp-colors'].filter(Boolean).join(' ');
+		!settings.stageParticles && 'no-particles', !settings.stageGlow && 'no-glow', !settings.xpColors && 'no-xp-colors', !settings.skillIcons && 'no-skill-icons'].filter(Boolean).join(' ');
 	const style = {
 		...accentVars(accentColor(settings, stage)),
 		'--fade-opacity': settings.fadeOpacity / 100,

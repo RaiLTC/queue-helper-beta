@@ -107,3 +107,10 @@
 .map-list > .map-item { scroll-snap-align: start; }
 .map-list::-webkit-scrollbar { width: 6px; }
 .map-list::-webkit-scrollbar-thumb { background: #3a3b45; border-radius: 3px; }
+
+/* Skill icons off: each icon a small dot in its skill's colour (the colour is the icon's own), and the map table's skills
+   column narrows to the dots, its room going to the map's name */
+.no-skill-icons .skill-icon { width: 8px; height: 8px; padding: 0; border-radius: 50%; background: currentColor; box-shadow: none; }
+.no-skill-icons .skill-icon .icon { display: none; }
+.no-skill-icons .map-skills { gap: 5px; align-items: center; }
+.no-skill-icons .maps { --map-cols: minmax(0, 1fr) 34px 44px 64px 64px 44px 58px; }
