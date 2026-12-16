@@ -1,7 +1,7 @@
 // A scan: reads the character and the queue, runs the forecast, and returns what the Overview shows.
 // No DOM: everything here can run in a test.
 
-import { bonusFrom, forecast, initCache, localPlaysOf, saveCache } from './forecast.js';
+import { bonusFrom, forecast, getXpSource, initCache, localPlaysOf, mapKey, saveCache, sourceOf } from './forecast.js';
 import { MODES } from './modes/index.js';
 import { MINDBLOCK, SKILLS, gameRows, geneticsFor, isLnMap, mapNames, num, playlistQueue, queueKey, readQueue, serverProfile, setting } from './game.js';
 import { barKnots, barOf, restedFatigue, stageOf } from './rules/fatigue.js';
@@ -19,7 +19,7 @@ export class ScanError extends Error {}
  * @typedef {{ id: number, name: string, inGame: boolean, strainFrom: 'game' | 'rested' | 'unknown', generation: number, skills: SkillLevel[] }} Character
  * @typedef {{ start: number, end: number, entry: number, beatmapId: number, gains: Record<string, number>, title: string, xp: number, strained: number, lengthMin: number, bar: number, trend: number, passed: boolean }} Play
  * @typedef {{ id: string, total: number, sim: number, same: number, real: number, checked: boolean }} SkillXp
- * @typedef {{ entry: number, beatmapId: number, title: string, plays: number, minutes: number, xp: number, skills: Record<string, number> }} MapXp
+ * @typedef {{ entry: number, beatmapId: number, key: string, title: string, plays: number, minutes: number, xp: number, autoXp: number, skills: Record<string, number>, source: { from: string, n: number } | null }} MapXp
  * @typedef {{ span: number, skills: SkillXp[], maps: MapXp[], perLoop: number, medals: number | null, genetics: { min: number, max: number } | null, mapsPlayed: number, mapsTotal: number }} XpSummary
  * @typedef {{ xp: XpSummary, hours: number, now: Sample & { stage: string }, samples: Sample[], plays: Play[], character: Character, measured: Record<number, Measured>, loop: { plays: number, sec: number }, scannedAt: number, queueKey: string[], knots: number[] }} Forecast
  */
@@ -117,7 +117,7 @@ export async function runScan({ api, hours, runs, quick = false, characterId = 0
 	const xpOf = (p) => SKILLS.reduce((sum, sk) => sum + gainOf(p, sk), 0);
 
 	const local = await localPlaysOf(row, queue, ctx.rate, SETTINGS.localPlays, ctx.mods);
-	const xp = await xpSummary(result, queue, gainOf, local);
+	const xp = await xpSummary(result, queue, gainOf, local, await gainsOf(result, queue, { manual: false }));
 
 	// maps played enough (MEASURED_PLAYS times in the last 24 hours, at the queue's rate and mods): how their real XP
 	// compares with the forecast's, skill by skill. The Levels page uses it in place of the simulator for those maps.
@@ -186,8 +186,8 @@ export async function runScan({ api, hours, runs, quick = false, characterId = 0
  * over it (or the medals), genetics, and LN Specialist on LN maps (which maps are LN comes from the game's catalog).
  * @returns {Promise<(p: any, sk: string) => number>}
  */
-export async function gainsOf(result, queue) {
-	const bonusOf = (sk) => bonusFrom(result.medals, result.calib, sk)
+export async function gainsOf(result, queue, { manual = true } = {}) {
+	const bonusOf = (sk, id) => bonusFrom(result.medals, result.calib, sk, id)
 		* (result.genetics[sk] ? result.genetics[sk].total : 1);
 	await mapNames();
 	const lnBonus = (p, sk) => {
@@ -195,7 +195,18 @@ export async function gainsOf(result, queue) {
 		if (!g || !num(g.lnMaps) || !isLnMap(queue.entries[p.entry].beatmapId)) return 1;
 		return (num(g.total) + num(g.lnMaps)) / Math.max(1e-9, num(g.total));
 	};
-	return (p, sk) => num(p.xp[sk]) * (MINDBLOCK.has(sk) ? num(p.block ?? 1) : 1) * bonusOf(sk) * lnBonus(p, sk);
+	const auto = (p, sk) => num(p.xp[sk]) * (MINDBLOCK.has(sk) ? num(p.block ?? 1) : 1) * bonusOf(sk, queue.entries[p.entry].beatmapId) * lnBonus(p, sk);
+	// Manual Input: a map's typed XP a play, shared out as the play's own skills are (a failed play still earns nothing)
+	const typed = getXpSource();
+	if (!manual || typed.mode !== 'manual') return auto;
+	const scale = new Map();
+	return (p, sk) => {
+		const want = num(typed.manual[mapKey(queue.entries[p.entry])]);
+		if (!(want > 0) || p.passed === false) return auto(p, sk);
+		let k = scale.get(p);
+		if (k === undefined) { const all = SKILLS.reduce((t, s) => t + auto(p, s), 0); k = all > 0 ? want / all : 1; scale.set(p, k); }
+		return auto(p, sk) * k;
+	};
 }
 
 const NO_LOCAL = new Set(['speedjam', 'memory']);
@@ -207,7 +218,7 @@ const MEASURED_PLAYS = 3;
  * per loop, the bonuses, and a check against the player's real plays of the same maps (last 24 hours).
  * @returns {XpSummary}
  */
-async function xpSummary(result, queue, gainOf, local) {
+async function xpSummary(result, queue, gainOf, local, autoOf) {
 	const span = Math.max(1, result.samples[result.samples.length - 1].t);
 	const realAvg = {};
 	for (const d of local) {
@@ -234,10 +245,11 @@ async function xpSummary(result, queue, gainOf, local) {
 	for (const p of result.plays) {
 		const e = queue.entries[p.entry];
 		let m = byEntry.get(p.entry);
-		if (!m) byEntry.set(p.entry, m = { entry: p.entry, beatmapId: e.beatmapId, title: e.title, plays: 0, minutes: 0, xp: 0, skills: {} });
+		if (!m) byEntry.set(p.entry, m = { entry: p.entry, beatmapId: e.beatmapId, key: mapKey(e), title: e.title, plays: 0, minutes: 0, xp: 0, autoXp: 0, skills: {}, source: sourceOf(result.calib, e.beatmapId) });
 		m.plays++;
 		m.minutes += num(p.lengthMin);
 		for (const sk of SKILLS) {
+			m.autoXp += autoOf(p, sk);
 			const gain = gainOf(p, sk);
 			if (!gain) continue;
 			m.skills[sk] = (m.skills[sk] || 0) + gain;

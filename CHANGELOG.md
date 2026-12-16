@@ -2,7 +2,19 @@
 
 All notable changes to Queue Helper. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.2.6] - 2026-12-03
+## [1.2.7] - 2026-12-16
+
+### Added
+
+- XP → Per Map lets you pick where XP comes from: Automatic, Simulator, Learned or Manual Input
+- XP → Per Map shows a dot before each map's XP per play: violet for simulator values, green for your own plays
+- Manual Input lets you type a map's XP per play, used by Scan and Suggest too
+
+### Changed
+
+- Automatic uses the simulator's XP for a map until you've played it 5 times, then your plays of it
+
+## [1.2.6] - 2026-12-16
 
 ### Changed
 

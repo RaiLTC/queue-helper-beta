@@ -555,14 +555,39 @@ export const FACTOR_MIN = 0.5, FACTOR_MAX = 200;
 /** Real plays a skill's learned bonus needs before it replaces the medals, and how far from them it must be: closer,
  *  the medals (exact) win over a few noisy plays. */
 export const LEARNED_PLAYS = 5, LEARNED_GAP = 0.15;
-/** A skill's bonus over the simulator's XP: what its real plays gave, when enough of them show the medals are off (the
- *  simulator can be far off for a skill, as it plays without gene perks); else the server's medal multiplier; else
- *  what was learned. Plays vary too much (a miss halves Consistency) to ask that they agree. */
-export const bonusFrom = (medals, calib, sk) => {
-  const learned = calib && calib.factors[sk] > 0 && !(sk === 'speedjam' || sk === 'memory') ? calib.factors[sk] : 0;
-  if (!(medals && medals.ok)) return learned || (calib && calib.factors[sk] > 0 ? calib.factors[sk] : 1);
-  const m = medals.multiplier;
-  return learned && num(calib.n[sk]) >= LEARNED_PLAYS && Math.abs(learned / m - 1) > LEARNED_GAP ? learned : m;
+/** Where the XP comes from (XP page → Per Map): auto, the simulator until a map is played LEARNED_PLAYS times, then its
+ *  own plays; sim, the simulator alone; learned, a map's own plays from the first, and the other maps' for one never
+ *  played; manual, auto with each map's XP a play typed by the player (scan.js gainsOf), keyed by mapKey. */
+let xpSource = { mode: 'auto', manual: {} };
+/** @param {{ mode?: string, manual?: Record<string, number> }} s */
+export const setXpSource = (s) => { xpSource = { mode: s.mode || 'auto', manual: s.manual && typeof s.manual === 'object' ? s.manual : {} }; };
+export const getXpSource = () => xpSource;
+/** A queue entry's key for Manual Input: its map and the rate it locks (none: the player's). */
+export const mapKey = (e) => `${e.beatmapId}@${e.lockedRate ?? ''}`;
+/** A map's own plays' bonus for a skill (their real XP over the simulator's), with how many plays it rests on. */
+const ownBonus = (calib, id, sk) => {
+  const m = calib && calib.maps && id !== undefined ? calib.maps[id] : null;
+  const f = m && m.sim[sk] > 0 ? m.real[sk] / m.sim[sk] : 0;
+  return f >= FACTOR_MIN && f <= FACTOR_MAX ? { f, n: m.n } : null;
+};
+/** What a map's XP comes from under the source picked: its own plays, the simulator, or (learned, a map never played)
+ *  the simulator corrected by the other maps' plays. Null where it isn't shown (Simulator, Manual Input). */
+export const sourceOf = (calib, id) => {
+  const n = calib && calib.maps && calib.maps[id] ? calib.maps[id].n : 0;
+  if (xpSource.mode === 'auto') return { from: n >= LEARNED_PLAYS ? 'plays' : 'sim', n };
+  if (xpSource.mode === 'learned') return { from: n > 0 ? 'plays' : calib && Object.keys(calib.factors).length ? 'estimated' : 'sim', n };
+  return null;
+};
+/** A skill's bonus over the simulator's XP for map `id`, by the source picked: the server's medal multiplier (else
+ *  what was learned, else 1), or what the map's own real plays gave over the simulator (it can be far off for a skill,
+ *  as it plays without gene perks). Speed Jam and Memory hang on Tries: always the medals. */
+export const bonusFrom = (medals, calib, sk, id) => {
+  const learned = calib && calib.factors[sk] > 0 ? calib.factors[sk] : 0;
+  const medal = medals && medals.ok ? medals.multiplier : learned || 1;
+  if (sk === 'speedjam' || sk === 'memory' || xpSource.mode === 'sim') return medal;
+  const own = ownBonus(calib, id, sk);
+  if (xpSource.mode === 'learned') return own ? own.f : learned || medal;
+  return own && own.n >= LEARNED_PLAYS ? own.f : medal;
 };
 /** `minus` XP taken back off `xp` into `level`. */
 export const levelBack = (level, xp, minus) => {
@@ -575,7 +600,7 @@ export const parseGains = (text) => {
 export async function calibrate(row, queue, { startMinutes, rate, triesOffset = {}, genetics = {}, simulateAs, stopped }) {
   // the newest plays, however old: no time limit
   const since = 0;
-  const out = { plays: 0, factors: {}, real: {}, sim: {}, n: {}, low: {}, high: {}, conf: {}, ignored: {}, detail: [] };
+  const out = { plays: 0, factors: {}, real: {}, sim: {}, n: {}, low: {}, high: {}, conf: {}, ignored: {}, detail: [], maps: {} };
   let recent;
   try {
     recent = await gameRows('SELECT playedAt, gains FROM score_xp WHERE characterId = ? AND playedAt >= ? ORDER BY playedAt DESC', [row.id, since]);
@@ -625,11 +650,15 @@ export async function calibrate(row, queue, { startMinutes, rate, triesOffset = 
       const recentThen = recentPlaysOf(allPlays, id, at);
       const block = mindblockFactor(recentThen);
       out.plays++;
+      const own = out.maps[id] || (out.maps[id] = { n: 0, real: {}, sim: {} });
+      own.n++;
       out.detail.push({ beatmapId: id, title: entry.title, playedAt: at, rate: r, mods: m.join(','), tries, levelsThen, recentThen, block, real: gains, sim });
       for (const sk of SKILLS) {
         // what the server takes off before the bonuses: the factor left is the bonuses alone
         const a = num(gains[sk]), b = num(sim[sk]) * (MINDBLOCK.has(sk) ? block : 1) * (genetics[sk] ? genetics[sk].total : 1);
         if (!(a > 0 && b > 0)) continue;
+        own.real[sk] = (own.real[sk] || 0) + a;
+        own.sim[sk] = (own.sim[sk] || 0) + b;
         out.real[sk] = (out.real[sk] || 0) + a;
         out.sim[sk] = (out.sim[sk] || 0) + b;
         out.n[sk] = (out.n[sk] || 0) + 1;
@@ -927,9 +956,9 @@ export async function forecast(queue, ctx, onProgress, token) {
     },
     stopped: () => runToken.aborted,
   });
-  const bonusOf = (sk) => bonusFrom(medals, calib, sk) * genetics[sk].total;
+  const bonusOf = (sk, id) => bonusFrom(medals, calib, sk, id) * genetics[sk].total;
   // a failed play earns nothing (the server stores a fail before any XP, play.ts)
-  const gainOf = (answer, sk, block) => (answer.passed === false ? 0 : num(answer.xp && answer.xp[sk]) * (MINDBLOCK.has(sk) ? block : 1) * bonusOf(sk));
+  const gainOf = (answer, sk, block, id) => (answer.passed === false ? 0 : num(answer.xp && answer.xp[sk]) * (MINDBLOCK.has(sk) ? block : 1) * bonusOf(sk, id));
   // mindblock's count: the last 50 plays within a day, then the forecast's own plays
   const nowMs = Date.now();
   // a copy each time: the forecast adds its own plays to it as it goes
@@ -984,7 +1013,7 @@ export async function forecast(queue, ctx, onProgress, token) {
     playsOf[entry.beatmapId] = (playsOf[entry.beatmapId] || 0) + (passed ? 1 : num(answer.fail_progress) || 0.5);
     const ups = [];
     for (const sk of SKILLS) {
-      const gain = gainOf(answer, sk, block);
+      const gain = gainOf(answer, sk, block, entry.beatmapId);
       if (!(gain > 0)) continue;
       const g = gainLevels(lv[sk].level, lv[sk].xp, gain);
       if (g.level > lv[sk].level) ups.push({ skill: sk, level: g.level });

@@ -14,6 +14,7 @@ import { backdrop, useBackground } from '../background.js';
 import { durText, mapParts, xpText } from '../format.js';
 import { useCountUp, useCounting, useFoldList, useLinger, useStepScroll } from '../motion.js';
 import { type Store, useStore } from '../store.js';
+import { LEARNED_PLAYS } from '../../core/forecast.js';
 
 const T = TEXT.xp;
 const SECONDS: Record<RateUnit, number> = { h: 3600, m: 60, s: 1 };
@@ -59,7 +60,30 @@ const DEAD_WEIGHT = -0.25;
 
 /** One map: its song over its difficulty with the skills it trains most, its numbers, and its XP by skill as a strip
  *  along the bottom. Its background sits behind it, like in Queue Forecast. */
-const MapRow = ({ store, m, i, unit, avg, all, picked, onPick }: { store: Store, m: MapXp, i: number, unit: RateUnit, avg: number, all: number, picked: boolean, onPick: () => void }) => {
+/** "2.5m", "989k", "2,500,000": a number of XP; null when it isn't one. */
+const parseXp = (text: string): number | null => {
+	const m = text.trim().toLowerCase().replace(/[\s,]/g, '').match(/^(\d+(?:\.\d+)?)([kmb]?)$/);
+	if (!m) return null;
+	const v = Number(m[1]) * ({ '': 1, k: 1e3, m: 1e6, b: 1e9 } as Record<string, number>)[m[2]!]!;
+	return v > 0 ? v : null;
+};
+
+/** Manual Input: a map's XP a play, typed in place of the number (empty: Automatic's, shown greyed). Kept on Enter or
+ *  leaving the field; clicks and keys stay in it, so the row doesn't open. */
+const ManualField = ({ value, auto, onSet }: { value: number | undefined, auto: number, onSet: (v: number | null) => void }) => {
+	const [text, setText] = useState(value ? xpText(value) : '');
+	useEffect(() => setText(value ? xpText(value) : ''), [value]);
+	const keep = () => { const v = text.trim() ? parseXp(text) : null; if (v !== (value ?? null)) onSet(v); else setText(value ? xpText(value) : ''); };
+	return (
+		<input className={value ? 'pp-field set' : 'pp-field'} inputMode="decimal" aria-label={T.manualLabel} placeholder={xpText(auto)} value={text}
+			onChange={(e) => setText(e.currentTarget.value)} onBlur={keep} onClick={(e) => e.stopPropagation()}
+			onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setText(value ? xpText(value) : ''); e.currentTarget.blur(); } }} />
+	);
+};
+
+type Manual = { mode: Settings['xpSource'], manual: Record<string, number>, onSet: (key: string, v: number | null) => void };
+
+const MapRow = ({ store, m, i, unit, avg, all, picked, onPick, src }: { store: Store, m: MapXp, i: number, unit: RateUnit, avg: number, all: number, picked: boolean, onPick: () => void, src: Manual }) => {
 	const { title, difficulty } = mapParts(m.title);
 	const rate = m.minutes > 0 ? m.xp / m.minutes : 0;
 	const vs = avg > 0 ? rate / avg - 1 : 0;
@@ -82,7 +106,11 @@ const MapRow = ({ store, m, i, unit, avg, all, picked, onPick }: { store: Store,
 				{skills.slice(0, 3).map(([id]) => isIcon(id) && <span key={id} className="skill-icon" style={{ color: colorOf(id) }}><Icon name={id} /></span>)}
 			</span>
 			<span>{m.plays}</span>
-			<span><Xp value={m.xp / Math.max(1, m.plays)} /></span>
+			<span>{src.mode === 'manual'
+				? <ManualField value={src.manual[m.key]} auto={m.autoXp / Math.max(1, m.plays)} onSet={(v) => src.onSet(m.key, v)} />
+				: <span className="pp" title={m.source ? (m.source.from === 'plays' ? T.fromPlays(m.source.n) : m.source.from === 'sim' ? T.fromSim(m.source.n, LEARNED_PLAYS) : T.fromEstimate) : undefined}>
+					{m.source && <span className={`pp-dot ${m.source.from}`} aria-hidden="true" />}<Xp value={m.xp / Math.max(1, m.plays)} />
+				</span>}</span>
 			<span><Xp value={shown}>{shown >= 1000 ? xpText(shown) : shown >= 10 ? String(Math.round(shown)) : shown.toFixed(1)}</Xp></span>
 			<span className="muted">{Math.round((m.xp / (all || 1)) * 100)}%</span>
 			<span className={dead ? 'error' : vs >= 0.05 ? 'good' : vs <= -0.05 ? 'warn' : 'muted'} title={T.vsQueueHelp}>{`${vs >= 0 ? '+' : '−'}${Math.round(Math.abs(vs) * 100)}%`}</span>
@@ -91,7 +119,10 @@ const MapRow = ({ store, m, i, unit, avg, all, picked, onPick }: { store: Store,
 	);
 };
 
-const MapTable = ({ store, xp, unit, hours }: { store: Store, xp: XpSummary, unit: RateUnit, hours: number }) => {
+const MapTable = ({ store, xp, unit, hours, onSettings }: { store: Store, xp: XpSummary, unit: RateUnit, hours: number, onSettings: (patch: Partial<Settings>) => void }) => {
+	const mode = useStore(store, (s) => s.settings.xpSource ?? 'auto');
+	const manual = useStore(store, (s) => s.settings.manualXp ?? {});
+	const src: Manual = { mode, manual, onSet: (key, v) => { const next = { ...manual }; if (v) next[key] = v; else delete next[key]; onSettings({ manualXp: next }); } };
 	// a map picked: the others fold away and its breakdown opens; picked again (or All maps), everything comes back
 	const listRef = useRef<HTMLDivElement>(null);
 	const { picked, pick, gone, open } = useFoldList<number>(listRef);
@@ -105,6 +136,10 @@ const MapTable = ({ store, xp, unit, hours }: { store: Store, xp: XpSummary, uni
 	const order = [...maps].sort((a, b) => b.xp / Math.max(1e-9, b.minutes) - a.xp / Math.max(1e-9, a.minutes));
 	return (
 		<div className="card maps">
+			<div className="xp-from">
+				<Segmented<Settings['xpSource']> label={T.xpFrom} value={mode} options={(['auto', 'sim', 'learned', 'manual'] as const).map((k) => [k, T.sources[k]!])} onChange={(v) => onSettings({ xpSource: v })} />
+				{T.sourceHelp[mode] && <span className="muted xp-from-help">{T.sourceHelp[mode]}</span>}
+			</div>
 			<div className="map-row map-head">
 				<span>{T.map}</span><span /><span>{T.plays}</span><span>{T.perPlay}</span><span>{RATE_LABEL[unit]}</span><span>{T.share}</span><span>{T.vsQueue}</span>
 			</div>
@@ -114,7 +149,7 @@ const MapTable = ({ store, xp, unit, hours }: { store: Store, xp: XpSummary, uni
 					return (
 						<div key={m.entry} data-key={m.entry} className={(on ? 'map-item on' : picked === null ? 'map-item' : 'map-item off') + gone(m.entry)} style={{ '--i': i } as CSSProperties}>
 							<div className="map-fold"><div>
-								<MapRow store={store} m={m} i={i} unit={unit} avg={avg} all={all} picked={on} onPick={() => pick(on ? null : m.entry)} />
+								<MapRow store={store} m={m} i={i} unit={unit} avg={avg} all={all} picked={on} onPick={() => pick(on ? null : m.entry)} src={src} />
 							</div></div>
 							<div className="map-fold detail"><div>
 								{shownDetail === m.entry && <MapDetail m={m} unit={unit} hours={hours} all={all} avg={avg} />}
@@ -214,7 +249,7 @@ export const XpPage = ({ store, onSettings }: { store: Store, onSettings: (patch
 			</div>
 			{view === 'skill'
 				? (<><SkillTable xp={xp} unit={unit} hours={f.hours} /><Check xp={xp} unit={unit} /></>)
-				: <MapTable store={store} xp={xp} unit={unit} hours={f.hours} />}
+				: <MapTable store={store} xp={xp} unit={unit} hours={f.hours} onSettings={onSettings} />}
 		</>
 	);
 };

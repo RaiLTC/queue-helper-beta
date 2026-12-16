@@ -11,7 +11,7 @@ import type { Mode } from './core/modes/index.js';
 import { LIMITS, type Settings, settingsStore, subOf } from './settings.js';
 import { LIVE_ALLOWED, TEXT } from './text.js';
 import { releaseBackgrounds } from './core/backgrounds.js';
-import { flushCache, zoneDump } from './core/forecast.js';
+import { flushCache, setXpSource, zoneDump } from './core/forecast.js';
 import { exportDebug, flushDebug, loggedCalls, setCallLog, setDebug, watchApi } from './core/debug.js';
 import { runSuggest } from './core/suggest.js';
 import { API_URL, fetchT } from './core/game.js';
@@ -58,6 +58,7 @@ export class QueueHelper extends ReactAddon {
 	private readonly store = (() => {
 		const settings = loadSettings();
 		setDebug(settings.debug && settings.keepSims);
+		setXpSource({ mode: settings.xpSource, manual: settings.manualXp });
 		setCallLog(settings.debug);
 		return createStore({
 			open: false, suggest: { status: 'idle' }, jam: { status: 'idle' }, characters: [], characterId: 0, playlists: [], playlistId: 0, view: 'overview', lookAhead: settings.lookAhead, scan: { status: 'idle' }, forecast: null, hoverT: null,
@@ -337,6 +338,11 @@ export class QueueHelper extends ReactAddon {
 		setCallLog(next.debug);
 		// a new default look-ahead also sets the scan bar's field
 		this.store.set({ settings: next, lookAhead: patch.lookAhead !== undefined ? next.lookAhead : lookAhead });
+		// a new XP source or typed XP: the forecast's XP again (a quick scan: the simulations are kept)
+		if (patch.xpSource !== undefined || patch.manualXp !== undefined) {
+			setXpSource({ mode: next.xpSource, manual: next.manualXp });
+			if (this.store.get().forecast) void this.scan(true);
+		}
 		this.followLive();
 	}
 

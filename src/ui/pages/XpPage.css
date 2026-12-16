@@ -114,3 +114,18 @@
 .no-skill-icons .skill-icon .icon { display: none; }
 .no-skill-icons .map-skills { gap: 5px; align-items: center; }
 .no-skill-icons .maps { --map-cols: minmax(0, 1fr) 34px 44px 64px 64px 44px 58px; }
+
+/* Per Map: where the XP comes from; in Automatic and Learned a dot before each Per play (in the column gap, so it takes
+   no room): the official sim's violet for simulator values, green for the map's own plays, half each for an estimate */
+.xp-from { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 10px; }
+.xp-from-help { min-width: 0; font-size: var(--fs-small); text-align: right; }
+.pp { position: relative; }
+.pp-dot { position: absolute; left: -10px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; }
+.pp-dot.sim { background: #6d4aff; }
+.pp-dot.plays { background: #5dcaa5; }
+.pp-dot.estimated { background: linear-gradient(90deg, #5dcaa5 50%, #6d4aff 50%); }
+/* Manual Input: the Per play as a small field; a typed one in the accent */
+.pp-field { width: 100%; box-sizing: border-box; padding: 3px 6px; color: inherit; text-align: right; font: inherit; font-variant-numeric: tabular-nums; background: rgb(23 24 29 / 78%); border: 1px solid var(--line-strong); border-radius: 6px; }
+.pp-field::placeholder { color: var(--muted); }
+.pp-field:focus { outline: 2px solid var(--a); outline-offset: -1px; }
+.pp-field.set { color: var(--a); border-color: color-mix(in srgb, var(--a) 45%, transparent); }

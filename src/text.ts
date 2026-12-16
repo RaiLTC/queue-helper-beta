@@ -239,6 +239,13 @@ export const TEXT = {
 		deadWeightHelp: 'Far less XP a minute than the queue',
 		topSkills: 'Trains most',
 		mapsNone: 'No map gave XP in the look-ahead.',
+		xpFrom: 'XP from',
+		sources: { auto: 'Automatic', sim: 'Simulator', learned: 'Learned', manual: 'Manual Input' } as Record<string, string>,
+		sourceHelp: { auto: 'Using simulator values until you play a map 5 times', sim: 'Using simulator values', learned: 'Using your local plays for estimation', manual: '' } as Record<string, string>,
+		fromPlays: (n: number) => `From your ${n} play${n === 1 ? '' : 's'} of this map`,
+		fromSim: (n: number, of: number) => (n ? `Played ${n} of ${of} times: simulator values` : 'Not played yet: simulator values'),
+		fromEstimate: 'Not played yet: the simulator, corrected by your plays of other maps',
+		manualLabel: 'XP per play',
 	},
 
 	jam: {

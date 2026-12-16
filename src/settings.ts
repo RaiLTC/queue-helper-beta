@@ -37,6 +37,10 @@ export type Settings = {
 	xpColors: boolean,
 	/** Each skill's icon in its colour; off: a small dot in its colour. */
 	skillIcons: boolean,
+	/** XP page → Per Map: where the XP comes from (core/forecast.js setXpSource), and Manual Input's XP a play per map
+	 *  (key: map@rate). */
+	xpSource: 'auto' | 'sim' | 'learned' | 'manual',
+	manualXp: Record<string, number>,
 	/** The stage you're in as weather behind the gauge or the bar (snow when Cold, embers when Pushing, ...). */
 	/** Sounds: on or off, how loud (%), and which: the window's buttons, switches and tabs, and the scan starting, done or failing. */
 	sounds: boolean,
@@ -106,6 +110,8 @@ export const DEFAULTS: Settings = {
 	mapBackgrounds: true,
 	xpColors: true,
 	skillIcons: true,
+	xpSource: 'auto',
+	manualXp: {},
 	sounds: true,
 	soundVolume: 40,
 	soundClicks: true,
