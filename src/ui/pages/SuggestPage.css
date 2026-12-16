@@ -83,3 +83,5 @@
 .sg-balance { display: flex; align-items: center; gap: 8px; flex-basis: 100%; }
 .sg-balance > .muted { margin-right: 4px; }
 .sg-balance.off { opacity: 0.4; transition: opacity var(--dur-2) var(--ease-out); }
+/* the rate unit (shared with the XP page), over the summary on the right */
+.sg-units { display: flex; justify-content: flex-end; }

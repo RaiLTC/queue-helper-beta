@@ -7,7 +7,7 @@ import { writePlaylist } from '../../core/game.js';
 import { SKILLS } from '../../core/game.js';
 import { type Change, changesOf } from '../../core/changes.js';
 import { CURRENT, type Entry, type Ranked } from '../../core/suggest.js';
-import { type Settings, subOf } from '../../settings.js';
+import { type RateUnit, type Settings, subOf } from '../../settings.js';
 import { TEXT } from '../../text.js';
 import { backdrop, useBackground } from '../background.js';
 import { Segmented, Switch } from '../components/controls.js';
@@ -22,36 +22,40 @@ import { type Store, createStore, useStore } from '../store.js';
 
 const T = TEXT.suggest;
 const keyOf = (e: Entry) => `${e.beatmapId}@${e.lockedRate ?? ''}`;
+/** The page's rate unit (shared with the XP page): seconds in one, its label, and a rate in it as text. */
+const SECONDS: Record<RateUnit, number> = { h: 3600, m: 60, s: 1 };
+const UNIT_LABEL: Record<RateUnit, string> = { h: TEXT.xp.perHour, m: TEXT.xp.perMinute, s: TEXT.xp.perSecond };
+const rateShown = (v: number) => (v >= 1000 ? xpText(v) : v >= 10 ? String(Math.round(v)) : v.toFixed(1));
 
 /** The XP breakdown: each skill's XP over the look-ahead in your queue and the suggested one, and the difference; the
  *  goal's skills bright, the others dimmed; then the total. */
-const Breakdown = ({ base, best, counted }: { base: Record<string, number>, best: Record<string, number>, counted: string[] }) => {
+const Breakdown = ({ base, best, counted, per }: { base: Record<string, number>, best: Record<string, number>, counted: string[], per: { k: number, label: string } }) => {
 	const skills = SKILLS.filter((sk: string) => (base[sk] ?? 0) > 0 || (best[sk] ?? 0) > 0).sort((a: string, b: string) => (best[b] ?? 0) - (best[a] ?? 0));
 	const sum = (x: Record<string, number>) => SKILLS.reduce((t: number, sk: string) => t + (x[sk] ?? 0), 0);
 	const diff = (a: number, b: number) => {
 		const d = b - a;
-		return <span className={d > 0.5 ? 'good' : d < -0.5 ? 'warn' : 'muted'}>{d >= 0 ? '+' : '−'}{xpText(Math.abs(d))}{a > 0 ? ` (${d >= 0 ? '+' : '−'}${Math.round((Math.abs(d) / a) * 100)}%)` : ''}</span>;
+		return <span className={d > 0.5 ? 'good' : d < -0.5 ? 'warn' : 'muted'}>{d >= 0 ? '+' : '−'}{rateShown(Math.abs(d) * per.k)}{a > 0 ? ` (${d >= 0 ? '+' : '−'}${Math.round((Math.abs(d) / a) * 100)}%)` : ''}</span>;
 	};
 	return (
 		<div className="sg-bd">
-			<div className="sg-bd-row head muted"><span>{T.breakdownSkill}</span><span>{T.yours}</span><span>{T.suggested}</span><span>{T.breakdownDiff}</span></div>
+			<div className="sg-bd-row head muted"><span>{T.breakdownSkill} · {per.label}</span><span>{T.yours}</span><span>{T.suggested}</span><span>{T.breakdownDiff}</span></div>
 			{skills.map((sk: string) => (
 				<div key={sk} className={!counted.length || counted.includes(sk) ? 'sg-bd-row' : 'sg-bd-row off'}>
 					<span className="sg-bd-skill"><SkillIcon id={sk} />{nameOf(sk)}</span>
-					<span><Xp value={base[sk] ?? 0} /></span>
-					<span><Xp value={best[sk] ?? 0} /></span>
+					<span><Xp value={(base[sk] ?? 0) * per.k}>{rateShown((base[sk] ?? 0) * per.k)}</Xp></span>
+					<span><Xp value={(best[sk] ?? 0) * per.k}>{rateShown((best[sk] ?? 0) * per.k)}</Xp></span>
 					{diff(base[sk] ?? 0, best[sk] ?? 0)}
 				</div>
 			))}
-			<div className="sg-bd-row total"><span>{T.total}</span><span><Xp value={sum(base)} /></span><span><Xp value={sum(best)} /></span>{diff(sum(base), sum(best))}</div>
+			<div className="sg-bd-row total"><span>{T.total}</span><span><Xp value={sum(base) * per.k}>{rateShown(sum(base) * per.k)}</Xp></span><span><Xp value={sum(best) * per.k}>{rateShown(sum(best) * per.k)}</Xp></span>{diff(sum(base), sum(best))}</div>
 		</div>
 	);
 };
 
-/** Under a side of the summary: its XP an hour, its maps and its plays a loop. */
+/** Under a side of the summary: its XP over the look-ahead, its maps and its plays a loop. */
 const QueueFacts = ({ q, hours }: { q: { score: number, entries: Entry[] }, hours: number }) => {
 	const plays = q.entries.reduce((t, e) => t + Math.max(1, e.repeat), 0);
-	return <div className="muted sg-facts"><Xp value={q.score / Math.max(1e-9, hours)} />{T.perHour} · {T.maps(q.entries.length)} · {T.plays(plays)}</div>;
+	return <div className="muted sg-facts"><Xp value={q.score} /> {T.inHours(hours)} · {T.maps(q.entries.length)} · {T.plays(plays)}</div>;
 };
 
 /** A map in the change list: its background, song over difficulty. */
@@ -96,6 +100,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const hours = useStore(store, (st) => st.lookAhead);
 	const diminish = useStore(store, (st) => st.settings.suggestDiminish ?? true);
 	const assume = useStore(store, (st) => st.settings.suggestAssume ?? 'none');
+	const unit = useStore(store, (st) => st.settings.rateUnit ?? 'h');
 	// Cooldown and Warm-up are about getting to Peak from your strain now
 	const fromNow = mode === 'cool' || mode === 'heat';
 	// balancing applies with two or more skills (Current can be several), not to Deadweight
@@ -177,6 +182,8 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	const same = base.entries.map(keyOf).join('|') === best.entries.map(keyOf).join('|') && base.entries.every((e, i) => e.repeat === best.entries[i]!.repeat);
 	// Cool down / Warm up: compared by when Peak comes, then the XP on the way
 	const peakMode = mode === 'cool' || mode === 'heat';
+	// look-ahead XP as a rate in the unit picked
+	const per = { k: SECONDS[unit] / (Math.max(1e-9, hours) * 3600), label: UNIT_LABEL[unit] };
 	const peakText = (t: number) => (t <= 0 ? T.peakNow : Number.isFinite(t) ? durShort(t) : T.peakNever);
 	const gain = peakMode ? (Number.isFinite(base.peakAt) && base.peakAt > 0 ? 1 - best.peakAt / base.peakAt : 0) : base.score > 0 ? best.score / base.score - 1 : 0;
 	// a new playlist isn't a change of yours: its maps, as they are
@@ -193,6 +200,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 	return (
 		<>
 			{controls}
+			<div className="sg-units"><Segmented<RateUnit> label={TEXT.xp.units} value={unit} options={[['h', TEXT.xp.perHour], ['m', TEXT.xp.perMinute], ['s', TEXT.xp.perSecond]]} onChange={(v) => onSettings({ rateUnit: v })} /></div>
 			<div className={bdOpen ? 'card sg-summary-card check open' : 'card sg-summary-card check'}>
 			<button type="button" className="sg-summary-btn" aria-expanded={bdOpen} onClick={() => setBdOpen(!bdOpen)}>
 			<div className="sg-summary">
@@ -204,9 +212,9 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 					</>
 				) : (
 					<>
-						<div><div className="muted">{T.yours} · {T.inLookAhead(hours)}</div><div className="stat-value"><Xp value={base.score} /></div><QueueFacts q={base} hours={hours} /></div>
+						<div><div className="muted">{T.yours} · {UNIT_LABEL[unit]}</div><div className="stat-value"><Xp value={base.score * per.k}>{rateShown(base.score * per.k)}</Xp></div><QueueFacts q={base} hours={hours} /></div>
 						<div className="sg-arrow" aria-hidden="true">→</div>
-						<div><div className="muted">{T.suggested}</div><div className="stat-value"><Xp value={best.score} /></div><QueueFacts q={best} hours={hours} />{s.result.holds && !best.held && <div className="warn">{best.leaveAt > 0 ? T.leavesIn(TEXT.stages[s.result.zone]?.[0] ?? s.result.zone, Math.round(best.leaveAt)) : T.cantHold(TEXT.stages[s.result.zone]?.[0] ?? s.result.zone)}</div>}</div>
+						<div><div className="muted">{T.suggested} · {UNIT_LABEL[unit]}</div><div className="stat-value"><Xp value={best.score * per.k}>{rateShown(best.score * per.k)}</Xp></div><QueueFacts q={best} hours={hours} />{s.result.holds && !best.held && <div className="warn">{best.leaveAt > 0 ? T.leavesIn(TEXT.stages[s.result.zone]?.[0] ?? s.result.zone, Math.round(best.leaveAt)) : T.cantHold(TEXT.stages[s.result.zone]?.[0] ?? s.result.zone)}</div>}</div>
 					</>
 				)}
 				<div className={gain > 0.002 ? 'sg-gain good' : 'sg-gain muted'}>{same ? T.noBetter : peakMode ? (Number.isFinite(base.peakAt) && Number.isFinite(best.peakAt) && best.peakAt < base.peakAt ? T.sooner(durShort(base.peakAt - best.peakAt)) : '') : `${gain >= 0 ? '+' : '−'}${(Math.abs(gain) * 100).toFixed(1)}%`}</div>
@@ -214,7 +222,7 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 			<span className="sg-hint muted"><span className="check-chevron" aria-hidden="true"><Icon name="chevron" /></span>{bdOpen ? T.breakdownHide : T.breakdownShow}{s.result.cost && <span className="sg-cost">{T.cost(s.result.cost.calls, s.result.cost.reused, s.result.cost.failed)}</span>}</span>
 			</button>
 			<div className="check-fold" aria-hidden={!bdOpen}><div className="check-body">
-				<Breakdown base={base.bySkill} best={best.bySkill} counted={s.result.counted} />
+				<Breakdown base={base.bySkill} best={best.bySkill} counted={s.result.counted} per={per} />
 			</div></div>
 			</div>
 			{preview && (
@@ -248,8 +256,8 @@ export const SuggestPage = ({ store, onSettings, onSuggest }: { store: Store, on
 					<div key={keyOf(r.entry)} className="sg-rank">
 						<span className="ellipsis"><span className={`sg-from ${r.from}`}>{T.from[r.from]}</span>{mapParts(r.entry.title).title}<span className="muted"> · {mapParts(r.entry.title).difficulty}</span></span>
 						<span className={`sg-role ${r.role}`}>{T.roles[r.role]}</span>
-						<span><Xp value={r.rate}>{r.rate >= 1000 ? `${(r.rate / 1000).toFixed(1)}K` : r.rate.toFixed(0)}</Xp> <span className="muted">{T.perSec}</span></span>
-						<span><Xp value={r.paired}>{r.paired >= 1000 ? `${(r.paired / 1000).toFixed(1)}K` : r.paired.toFixed(0)}</Xp> <span className="muted">{T.paired}</span></span>
+						<span><Xp value={r.rate * SECONDS[unit]}>{rateShown(r.rate * SECONDS[unit])}</Xp> <span className="muted">{T.perUnit[unit]}</span></span>
+						<span><Xp value={r.paired * SECONDS[unit]}>{rateShown(r.paired * SECONDS[unit])}</Xp> <span className="muted">{T.paired}</span></span>
 					</div>
 				))}
 				</div></div>
